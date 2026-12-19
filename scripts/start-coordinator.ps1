@@ -17,7 +17,9 @@ $env:APP_ENV='development'
 $env:BIND_HOST=if($Lan){'0.0.0.0'}else{'127.0.0.1'}
 $env:BIND_PORT=if($env:MESHMIND_API_PORT){$env:MESHMIND_API_PORT}else{'8000'}
 $hostName=if($Lan){if(-not $env:MESHMIND_HOST_IP){throw 'Set MESHMIND_HOST_IP to the private LAN address'};$env:MESHMIND_HOST_IP}else{'127.0.0.1'}
-$env:CORS_ORIGINS="http://${hostName}:5173,http://localhost:5173,http://127.0.0.1:5173"
+$webPort=if($env:MESHMIND_WEB_PORT){$env:MESHMIND_WEB_PORT}else{'5173'}
+$publicApp=if($env:MESHMIND_PUBLIC_APP_URL){$env:MESHMIND_PUBLIC_APP_URL.TrimEnd('/')}else{"http://${hostName}:$webPort"}
+$env:CORS_ORIGINS="$publicApp,http://localhost:$webPort,http://127.0.0.1:$webPort"
 Push-Location (Join-Path $root 'apps/coordinator')
 try {
     python -m alembic upgrade head

@@ -129,5 +129,12 @@ class DeviceOut(ORMModel):
     operating_system: str
     agent_version: str
     connection_status: str
+    agent_enrollment_status: str = 'NOT_ENROLLED'
+    worker_status: str = 'DISCONNECTED'
+    worker_capacity: int = 0
+    active_work_items: int = 0
+    worker_handlers: list[str] = Field(default_factory=list)
+    worker_reported_at: datetime | None = None
+    active_workloads: list[str] = Field(default_factory=list)
     last_seen_at: datetime
     registered_at: datetime

@@ -35,11 +35,13 @@ test('two independent agent processes deliver real workspace events and reconnec
     const task=(await api(`/projects/${project}/tasks`,'POST',tokenA,{title:'Device B work',allowed_files:['from-b.txt']})).id as string;
     await api(`/tasks/${task}/assign`,'POST',tokenA,{user_id:devId});
     const configs:string[]=[];
-    for(const [index,token] of [[0,tokenA],[1,tokenB]] as const){
+    for(const [index,userToken] of [[0,tokenA],[1,tokenB]] as const){
       const repo=join(root,'repo'+index);execFileSync('git',['init','-q',repo]);git(repo,['config','user.email','test@example.com']);git(repo,['config','user.name','Test']);await writeFile(join(repo,'README.md'),'start');git(repo,['add','README.md']);git(repo,['commit','-qm','Initial']);git(repo,['remote','add','origin',repositoryUrl]);
       const config=join(root,`agent${index}.json`);configs.push(config);
       await writeFile(config,JSON.stringify({serverUrl:base,projectId:project,deviceName:'Local-'+index,workspaces:[{id:randomUUID(),path:repo,projectId:project}],ignorePatterns:[]}),{mode:0o600});
-      const child=spawn(process.execPath,['--experimental-strip-types','src/cli.ts','start'],{cwd:process.cwd(),env:{...env,MESHMIND_AGENT_CONFIG:config,MESHMIND_USER_TOKEN:token},stdio:['ignore','pipe','pipe']});
+      const setupCode=await api(`/projects/${project}/agent-enrollment-codes`,'POST',userToken,{}) as {code:string};
+      execFileSync(process.execPath,['--experimental-strip-types','src/cli.ts','enroll-code'],{cwd:process.cwd(),env:{...env,MESHMIND_AGENT_CONFIG:config,MESHMIND_AGENT_ENROLLMENT_CODE:setupCode.code},stdio:'pipe'});
+      const child=spawn(process.execPath,['--experimental-strip-types','src/cli.ts','start'],{cwd:process.cwd(),env:{...env,MESHMIND_AGENT_CONFIG:config},stdio:['ignore','pipe','pipe']});
       child.stdout?.on('data',chunk=>agentLogs.push(String(chunk).slice(0,500)));
       child.stderr?.on('data',chunk=>agentLogs.push(String(chunk).slice(0,500)));
       children.push(child);
@@ -58,6 +60,10 @@ test('two independent agent processes deliver real workspace events and reconnec
     assert.deepEqual(completed.result_manifest.map(row=>row.input_file_name).sort(),['image-01.png','image-02.png']);
     assert.ok(completed.result_manifest.every(row=>row.output_width<=4&&row.output_height<=4));
     assert.ok(completed.result_manifest.every(row=>row.worker_device_id));
+    assert.equal(new Set(completed.result_manifest.map(row=>row.worker_device_id)).size,2,'Both independent agents should contribute a completed image');
+    const workloadSummary=await api(`/projects/${project}/workloads`,'GET',tokenA) as Array<{id:string;completed_images:number;counts:{COMPLETED:number;FAILED:number}}>;
+    assert.equal(workloadSummary.find(row=>row.id===workload.id)?.completed_images,2);
+    assert.equal(workloadSummary.find(row=>row.id===workload.id)?.counts.FAILED,0);
     await waitFor(async()=>{const reports=await api(`/projects/${project}/git-reports`,'GET',tokenA);return reports.length>=2&&reports.some((r:{commits:unknown[]})=>r.commits.length>0);});
     await writeFile(join(root,'repo0','from-a.txt'),'real A');
     await writeFile(join(root,'repo1','from-b.txt'),'real B');

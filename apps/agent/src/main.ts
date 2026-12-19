@@ -97,6 +97,7 @@ export async function startAgent():Promise<void>{
     if(sha)latestCommit.set(w.id,sha);
   }
   connection.start();
+  console.log(`Agent ${config.deviceName} connecting to coordinator ${config.serverUrl}; WebSocket authentication and worker capacity will be reported after connection.`);
   for(const w of readyWorkspaces){
     const watcher=watchWorkspace(w.path,async change=>{
       try{const branch=(await gitRead(w.path,'branch')).trim();await send('file.changed',{workspace_id:w.id,path:change.path,change_type:change.change_type,old_path:change.old_path,branch,related_task_id:relatedTask(change.path,branch)});}

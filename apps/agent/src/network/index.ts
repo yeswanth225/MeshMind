@@ -49,3 +49,10 @@ export async function coordinatorFetch<T>(server:string,path:string,token:string
   if(!response.ok)throw new Error(data?.error?.message||`Coordinator returned ${response.status}`);
   return data as T;
 }
+
+export async function coordinatorPublicPost<T>(server:string,path:string,body:object):Promise<T>{
+  const response=await fetch(new URL(path,server),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data?.error?.message||`Coordinator returned ${response.status}`);
+  return data as T;
+}

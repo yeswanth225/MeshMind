@@ -79,7 +79,7 @@ def summary(project_id:str,user:Current,db:DB):
     devices=db.scalars(select(Device).where(Device.project_id==project_id,Device.deactivated_at.is_(None))).all()
     tasks=db.scalars(select(BrowserTask).where(BrowserTask.project_id==project_id).order_by(BrowserTask.created_at.desc()).limit(100)).all()
     events=db.scalars(select(AgentEvent).where(AgentEvent.project_id==project_id).order_by(AgentEvent.received_at.desc()).limit(50)).all()
-    return {'devices':[{'id':d.id,'device_name':d.device_name,'email':db.get(User,d.user_id).email,'connection_status':device_output(d)['connection_status'],'last_seen_at':d.last_seen_at,'kind':'BROWSER' if d.agent_version=='browser-demo' else 'AGENT'} for d in devices],
+    return {'devices':[{**device_output(d,db),'email':db.get(User,d.user_id).email,'kind':'BROWSER' if d.agent_version=='browser-demo' else 'AGENT'} for d in devices],
             'tasks':[task_data(t) for t in tasks],
             'activity':[{'id':e.event_id,'event_type':e.event_type,'device_id':e.device_id,'timestamp':e.timestamp,'metadata':e.metadata_json} for e in events]}
 

@@ -56,6 +56,19 @@ class DeviceCredential(BaseModel):
     device_id: str
     device_token: str
 
+class AgentEnrollmentCreateOut(BaseModel):
+    code: str
+    expires_at: datetime
+
+class AgentEnrollmentRedeemIn(BaseModel):
+    code: str = Field(min_length=32,max_length=128,pattern=r'^[A-Za-z0-9_-]+$')
+    device_name: str = Field(min_length=1,max_length=120)
+    operating_system: str = Field(min_length=1,max_length=80)
+    agent_version: str = Field(min_length=1,max_length=80)
+
+class AgentEnrollmentRedeemOut(DeviceCredential):
+    user_id: str
+
 class WorkspaceOut(BaseModel):
     workspace_id: str
     device_id: str

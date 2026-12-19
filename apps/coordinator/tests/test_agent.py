@@ -95,3 +95,51 @@ def test_agent_stream_auth_events_and_presence(monkeypatch):
             assert c.get('/api/v1/agents/project',headers={'Authorization':f'Bearer {enrolled}'}).status_code==401
     finally:
         app.dependency_overrides.clear();engine.dispose()
+
+def test_one_time_agent_setup_code_enrolls_device_once_and_rotates_offline_identity(monkeypatch):
+    from datetime import timedelta
+    from app.models import AgentEnrollmentCode,Device,utcnow
+    engine=create_engine('sqlite://',connect_args={'check_same_thread':False},poolclass=StaticPool)
+    Base.metadata.create_all(engine);Session=sessionmaker(bind=engine)
+    def override():
+        with Session() as db:yield db
+    app.dependency_overrides[get_db]=override;monkeypatch.setattr(agent_api,'SessionLocal',Session)
+    settings.jwt_secret='testing-secret-must-be-at-least-32-characters'
+    try:
+        with TestClient(app) as c:
+            def account(email):
+                assert c.post('/api/v1/auth/register',json={'email':email,'password':'long-secure-password'}).status_code==201
+                token=c.post('/api/v1/auth/login',json={'email':email,'password':'long-secure-password'}).json()['access_token']
+                return token,{'Authorization':f'Bearer {token}'}
+            _,host_h=account('code-host@example.com');_,member_h=account('code-member@example.com');_,outsider_h=account('code-outsider@example.com')
+            project=c.post('/api/v1/projects',headers=host_h,json={'name':'Enrollment','repository_url':'https://github.com/acme/enrollment'}).json()['id']
+            c.post(f'/api/v1/projects/{project}/members',headers=host_h,json={'email':'code-member@example.com'})
+            assert c.post(f'/api/v1/projects/{project}/agent-enrollment-codes',headers=outsider_h,json={}).status_code==404
+            first=c.post(f'/api/v1/projects/{project}/agent-enrollment-codes',headers=member_h,json={}).json()
+            second=c.post(f'/api/v1/projects/{project}/agent-enrollment-codes',headers=member_h,json={}).json()
+            assert first['code']!=second['code']
+            with Session() as db:
+                rows=db.query(AgentEnrollmentCode).all()
+                assert len(rows)==2 and all(row.code_hash not in {first['code'],second['code']} for row in rows)
+            body={'device_name':'Worker Laptop','operating_system':'Windows 11','agent_version':'0.1.0'}
+            assert c.post('/api/v1/agents/enrollment/redeem',json={**body,'code':first['code']}).status_code==401
+            enrolled=c.post('/api/v1/agents/enrollment/redeem',json={**body,'code':second['code']})
+            assert enrolled.status_code==200,enrolled.text
+            credential=enrolled.json();device_id=credential['device_id'];device_auth={'Authorization':f"Bearer {credential['device_token']}"}
+            assert c.get('/api/v1/agents/project',headers=device_auth).status_code==200
+            listed=c.get(f'/api/v1/devices?project_id={project}',headers=member_h).json()
+            assert len(listed)==1 and listed[0]['id']==device_id
+            assert listed[0]['agent_enrollment_status']=='ENROLLED' and listed[0]['connection_status']=='OFFLINE' and listed[0]['worker_status']=='DISCONNECTED'
+            assert c.post('/api/v1/agents/enrollment/redeem',json={**body,'code':second['code']}).status_code==401
+            third=c.post(f'/api/v1/projects/{project}/agent-enrollment-codes',headers=member_h,json={}).json()
+            renewed=c.post('/api/v1/agents/enrollment/redeem',json={**body,'code':third['code']})
+            assert renewed.status_code==200 and renewed.json()['device_id']==device_id
+            assert c.get('/api/v1/agents/project',headers=device_auth).status_code==401
+            member_id=c.get('/api/v1/auth/me',headers=member_h).json()['id']
+            with Session() as db:
+                assert db.query(Device).filter_by(project_id=project,user_id=member_id).count()==1
+                code_row=db.query(AgentEnrollmentCode).filter_by(code_hash=agent_api.token_hash(third['code'])).one()
+                code_row.expires_at=utcnow()-timedelta(seconds=1);db.commit()
+            assert c.post('/api/v1/agents/enrollment/redeem',json={**body,'code':third['code']}).status_code==401
+    finally:
+        app.dependency_overrides.clear();agent_api.hub.clients.clear();agent_api.hub.credentials.clear();engine.dispose()

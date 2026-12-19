@@ -10,14 +10,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, Header, Response
 from pydantic import BaseModel, Field
 from pydantic import ValidationError
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, update
 from sqlalchemy.orm import Session
 import jwt
 from ..database import get_db, SessionLocal
-from ..models import User, Device, AgentWorkspace, AgentEvent, Membership, Project, RevokedToken, GitReport, Task, TaskActivity, ValidationResult, TaskArtifact, utcnow
+from ..models import User, Device, AgentEnrollmentCode, AgentWorkspace, AgentEvent, Membership, Project, RevokedToken, GitReport, Task, TaskActivity, ValidationResult, TaskArtifact, utcnow
 from ..security import current_user, secret
 from .. import services
-from ..agent_schemas import EventEnvelope, EventOut, DeviceCredential, WorkspaceOut
+from ..agent_schemas import EventEnvelope, EventOut, DeviceCredential, WorkspaceOut, AgentEnrollmentCreateOut, AgentEnrollmentRedeemIn, AgentEnrollmentRedeemOut
 from ..task_schemas import GitReportIn, GitReportOut
 
 router = APIRouter(prefix='/api/v1')
@@ -229,6 +229,44 @@ def enroll(device_id: str, user: Current, db: DB):
     row.connection_status = 'OFFLINE'
     db.commit()
     return DeviceCredential(device_id=row.id,device_token=token)
+
+@router.post('/projects/{project_id}/agent-enrollment-codes',response_model=AgentEnrollmentCreateOut,status_code=201)
+def create_agent_enrollment_code(project_id:str,user:Current,db:DB):
+    services.membership(db,project_id,user.id)
+    now=utcnow();code=secrets.token_urlsafe(32);expires=now+timedelta(minutes=15)
+    db.execute(update(AgentEnrollmentCode).where(AgentEnrollmentCode.project_id==project_id,
+        AgentEnrollmentCode.user_id==user.id,AgentEnrollmentCode.consumed_at.is_(None),
+        AgentEnrollmentCode.revoked_at.is_(None)).values(revoked_at=now))
+    row=AgentEnrollmentCode(code_hash=token_hash(code),project_id=project_id,user_id=user.id,expires_at=expires)
+    db.add(row);db.commit()
+    return AgentEnrollmentCreateOut(code=code,expires_at=expires)
+
+@router.post('/agents/enrollment/redeem',response_model=AgentEnrollmentRedeemOut)
+def redeem_agent_enrollment(body:AgentEnrollmentRedeemIn,db:DB):
+    code_hash=token_hash(body.code);now=utcnow()
+    row=db.scalar(select(AgentEnrollmentCode).where(AgentEnrollmentCode.code_hash==code_hash))
+    if not row or row.consumed_at or row.revoked_at or row.expires_at.replace(tzinfo=timezone.utc)<=now:
+        raise HTTPException(401,'Agent setup code is invalid, expired, revoked, or already used')
+    if not db.scalar(select(Membership).where(Membership.project_id==row.project_id,Membership.user_id==row.user_id)):
+        raise HTTPException(403,'Project membership is no longer active')
+    claimed=db.execute(update(AgentEnrollmentCode).where(AgentEnrollmentCode.id==row.id,
+        AgentEnrollmentCode.consumed_at.is_(None),AgentEnrollmentCode.revoked_at.is_(None),
+        AgentEnrollmentCode.expires_at>now).values(consumed_at=now).execution_options(synchronize_session=False))
+    if claimed.rowcount!=1:raise HTTPException(401,'Agent setup code is invalid, expired, revoked, or already used')
+    device=db.scalar(select(Device).where(Device.user_id==row.user_id,Device.project_id==row.project_id,Device.device_name==body.device_name))
+    if device and hub.has_device(row.project_id,device.id):
+        db.rollback();raise HTTPException(409,'A device with this name is already connected; choose another device name')
+    if device is None:
+        device=Device(user_id=row.user_id,project_id=row.project_id,device_name=body.device_name,
+            operating_system=body.operating_system,agent_version=body.agent_version)
+        db.add(device);db.flush()
+    else:
+        device.operating_system=body.operating_system;device.agent_version=body.agent_version
+    token=secrets.token_urlsafe(48);device.credential_hash=token_hash(token)
+    device.credential_expires_at=now+timedelta(days=30);device.deactivated_at=None
+    device.connection_status='OFFLINE';device.last_seen_at=now
+    db.commit()
+    return AgentEnrollmentRedeemOut(device_id=device.id,user_id=row.user_id,device_token=token)
 
 @router.post('/devices/{device_id}/deactivate', status_code=204)
 def deactivate(device_id: str, user: Current, db: DB):

@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { join,dirname,resolve,sep,basename,isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
-import { loadConfig,saveConfig,readStatus,stopPath,configPath,type AgentConfig } from '../config/index.ts';
-import { coordinatorFetch } from '../network/index.ts';
+import { loadConfig,saveConfig,readStatus,stopPath,configPath,type AgentConfig,validateCoordinatorUrl } from '../config/index.ts';
+import { coordinatorFetch,coordinatorPublicPost } from '../network/index.ts';
+import { identity } from '../device/index.ts';
 import { enroll,startAgent } from '../main.ts';
 import { inspectWorkspace,cloneApproved } from '../workspace/index.ts';
 import { gitRepository,git,gitRead,mergeCheck,collectGitReport,reviewSnapshot,integrateApproved } from '../git/index.ts';
@@ -17,8 +18,7 @@ export async function cli(args:string[]):Promise<void>{
     const [serverUrl,projectId,deviceName]=rest;
     if(!serverUrl||!projectId)throw new Error('Usage: configure <server-url> <project-id> [device-name]');
     try{await access(configPath);throw new Error('Configuration already exists; choose a separate MESHMIND_AGENT_CONFIG path to avoid overwriting enrollment and workspaces');}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
-    const url=new URL(serverUrl);
-    if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw new Error('Invalid coordinator URL');
+    validateCoordinatorUrl(serverUrl);
     const value:AgentConfig={serverUrl,projectId,deviceName:deviceName||hostname(),workspaces:[],ignorePatterns:[]};
     await saveConfig(value);await loadConfig();console.log('Agent configuration saved');return;
   }
@@ -29,6 +29,17 @@ export async function cli(args:string[]):Promise<void>{
     console.log(JSON.stringify(state,null,2));return;
   }
   const config=await loadConfig();
+  if(command==='enroll-code'){
+    const code=process.env.MESHMIND_AGENT_ENROLLMENT_CODE;
+    if(!code)throw new Error('Set a one-time MESHMIND_AGENT_ENROLLMENT_CODE in the setup process; do not pass it as a command argument');
+    delete process.env.MESHMIND_AGENT_ENROLLMENT_CODE;
+    const details=identity(config);
+    const enrolled=await coordinatorPublicPost<{device_id:string;user_id:string;device_token:string}>(config.serverUrl,'/api/v1/agents/enrollment/redeem',
+      {code,device_name:config.deviceName,operating_system:details.operatingSystem,agent_version:details.agentVersion});
+    config.deviceId=enrolled.device_id;config.userId=enrolled.user_id;config.deviceToken=enrolled.device_token;
+    await saveConfig(config);
+    console.log(`Agent enrolled as ${config.deviceName}; start it with scripts/start-agent.ps1`);return;
+  }
   if(command==='enroll'){
     const token=process.env.MESHMIND_USER_TOKEN;
     if(!token)throw new Error('Set MESHMIND_USER_TOKEN from user login; it is not stored');
@@ -210,5 +221,5 @@ export async function cli(args:string[]):Promise<void>{
     console.log('Available metadata reported');return;
   }
   if(command==='start'){await startAgent();return;}
-  throw new Error('Commands: configure, enroll, add-workspace, clone, git, allow-validation, validate, tasks, task accept|reject|start|progress|fail|run|submit|artifacts|download|upload, start, stop, status');
+  throw new Error('Commands: configure, enroll-code, enroll, add-workspace, clone, git, allow-validation, validate, tasks, task accept|reject|start|progress|fail|run|submit|artifacts|download|upload, start, stop, status');
 }

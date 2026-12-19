@@ -53,7 +53,7 @@ def overview(project_id:str,user:Current,db:DB):
     for event in db.scalars(select(AgentEvent).where(AgentEvent.project_id==project_id,AgentEvent.event_type=='device.heartbeat').order_by(AgentEvent.received_at.desc()).limit(500)).all():
         heartbeats.setdefault(event.device_id,event.received_at)
     completed={d.id:db.query(DemoBatch).filter(DemoBatch.device_id==d.id,DemoBatch.status=='COMPLETED').count() for d in devices}
-    return {'host_addresses':lan_addresses(),'port':settings.bind_port,'lan_enabled':settings.bind_host=='0.0.0.0','devices':[{**device_output(d),'last_seen_at':iso(d.last_seen_at),'registered_at':iso(d.registered_at),'last_heartbeat':iso(heartbeats.get(d.id)),'completed_demo_batches':completed[d.id]} for d in devices],
+    return {'host_addresses':lan_addresses(),'port':settings.bind_port,'lan_enabled':settings.bind_host=='0.0.0.0','devices':[{**device_output(d,db),'last_seen_at':iso(d.last_seen_at),'registered_at':iso(d.registered_at),'last_heartbeat':iso(heartbeats.get(d.id)),'completed_demo_batches':completed[d.id]} for d in devices],
             'messages':[message_data(m) for m in messages],'jobs':[job_data(db,j) for j in jobs]}
 
 @router.post('/messages',status_code=201)

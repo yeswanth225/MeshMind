@@ -56,7 +56,7 @@ def workload_data(db:Session,row:DistributedWorkload)->dict:
     for device_id in sorted(worker_ids):
         device=db.get(Device,device_id);profile=db.get(WorkerProfile,device_id)
         owned=[item for item in items if item.assigned_device_id==device_id]
-        connected=device_output(device)['connection_status'] if device else 'OFFLINE'
+        connected=device_output(device,db)['connection_status'] if device else 'OFFLINE'
         active_count=sum(1 for item in owned if item.status in {'ASSIGNED','ACCEPTED','RUNNING'})
         supports=bool(profile and row.handler_id in (profile.handler_ids or []))
         worker_rows.append({'device_id':device_id,'device_name':device.device_name if device else 'Unknown device',
@@ -101,7 +101,8 @@ def list_workloads(project_id:str,user:User=Depends(current_user),db:Session=Dep
     for row in rows:
         counts={state:db.scalar(select(func.count()).select_from(DistributedWorkItem).where(DistributedWorkItem.workload_id==row.id,DistributedWorkItem.status==state)) or 0 for state in ('QUEUED','ASSIGNED','ACCEPTED','RUNNING','COMPLETED','FAILED','CANCELLED')}
         values.append({'id':row.id,'project_id':row.project_id,'title':row.title,'handler_id':row.handler_id,'status':row.status,
-            'priority':row.priority,'input_count':row.input_count,'retry_count':row.retry_count,'created_at':row.created_at,
+            'priority':row.priority,'input_count':row.input_count,'completed_images':len(row.result_manifest or []),
+            'retry_count':row.retry_count,'created_at':row.created_at,
             'completed_at':row.completed_at,'counts':counts})
     return values
 

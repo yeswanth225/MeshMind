@@ -4,33 +4,56 @@ $root=Split-Path $PSScriptRoot -Parent
 $runtime=Join-Path $root '.runtime'
 New-Item -ItemType Directory -Path $runtime -Force | Out-Null
 . (Join-Path $PSScriptRoot 'lan-host.ps1')
-if($Lan){$env:MESHMIND_HOST_IP=Get-MeshMindLanHost}
+
+$apiPort=if($env:MESHMIND_API_PORT){[int]$env:MESHMIND_API_PORT}else{8000}
+$webPort=if($env:MESHMIND_WEB_PORT){[int]$env:MESHMIND_WEB_PORT}else{5173}
+foreach($entry in @(@{Name='MESHMIND_API_PORT';Value=$apiPort},@{Name='MESHMIND_WEB_PORT';Value=$webPort})){
+    if($entry.Value -lt 1024 -or $entry.Value -gt 65535){throw "$($entry.Name) must be between 1024 and 65535"}
+}
+if($apiPort -eq $webPort){throw 'MESHMIND_API_PORT and MESHMIND_WEB_PORT must be different'}
+if($Lan){$env:MESHMIND_HOST_IP=(Get-MeshMindLanHost)}
+$hostAddress=if($Lan){$env:MESHMIND_HOST_IP}else{'127.0.0.1'}
+$apiAddress=if($env:MESHMIND_API_URL){$env:MESHMIND_API_URL.TrimEnd('/')}else{"http://${hostAddress}:$apiPort"}
+$webAddress=if($env:MESHMIND_PUBLIC_APP_URL){$env:MESHMIND_PUBLIC_APP_URL.TrimEnd('/')}else{"http://${hostAddress}:$webPort"}
+foreach($address in @(@{Name='MESHMIND_API_URL';Value=$apiAddress},@{Name='MESHMIND_PUBLIC_APP_URL';Value=$webAddress})){
+    $uri=$null
+    if(-not [Uri]::TryCreate($address.Value,[UriKind]::Absolute,[ref]$uri) -or $uri.Scheme -notin @('http','https') -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -ne '/'){throw "$($address.Name) must be an absolute HTTP(S) base URL without credentials, paths, or query strings"}
+}
+if($Lan -and $apiAddress -match '^http://(localhost|127\.0\.0\.1)(:|/|$)'){throw 'A LAN host cannot advertise localhost as its coordinator URL. Set MESHMIND_API_URL to the host-reachable address.'}
+if($Lan -and $webAddress -match '^http://(localhost|127\.0\.0\.1)(:|/|$)'){throw 'A LAN host cannot advertise localhost as its frontend URL. Set MESHMIND_PUBLIC_APP_URL to the host-reachable address.'}
+$env:MESHMIND_API_PORT=[string]$apiPort;$env:MESHMIND_WEB_PORT=[string]$webPort
+$env:MESHMIND_API_URL=$apiAddress;$env:MESHMIND_PUBLIC_APP_URL=$webAddress
 $shell=(Get-Process -Id $PID).Path
-$mode=if($Lan){'-Lan'}else{''}
 $apiArgs=@('-NoProfile','-File',(Join-Path $PSScriptRoot 'start-coordinator.ps1'))
 $webArgs=@('-NoProfile','-File',(Join-Path $PSScriptRoot 'start-frontend.ps1'))
 if($Lan){$apiArgs+='-Lan';$webArgs+='-Lan'}
 $api=Start-Process -FilePath $shell -ArgumentList $apiArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtime 'coordinator.stdout.log') -RedirectStandardError (Join-Path $runtime 'coordinator.stderr.log')
 $web=Start-Process -FilePath $shell -ArgumentList $webArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtime 'web.stdout.log') -RedirectStandardError (Join-Path $runtime 'web.stderr.log')
-@{coordinator=$api.Id;frontend=$web.Id}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $runtime 'services.json')
-$hostName=if($Lan){$env:MESHMIND_HOST_IP}else{'127.0.0.1'}
-$apiPort=if($env:MESHMIND_API_PORT){$env:MESHMIND_API_PORT}else{'8000'}
-$handler=[System.Net.Http.HttpClientHandler]::new()
-$handler.UseProxy=$false
-$client=[System.Net.Http.HttpClient]::new($handler)
-$client.Timeout=[TimeSpan]::FromSeconds(2)
-try {
-    foreach($service in @(@{name='coordinator';url="http://${hostName}:$apiPort/api/health";process=$api},@{name='frontend';url="http://${hostName}:5173";process=$web})) {
+@{coordinator=$api.Id;frontend=$web.Id;lan=$Lan.IsPresent;host_ip=$hostAddress;api_url=$apiAddress;frontend_url=$webAddress;api_port=$apiPort;frontend_port=$webPort}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $runtime 'services.json')
+
+$handler=[System.Net.Http.HttpClientHandler]::new();$handler.UseProxy=$false
+$client=[System.Net.Http.HttpClient]::new($handler);$client.Timeout=[TimeSpan]::FromSeconds(2)
+try{
+    foreach($service in @(@{name='coordinator';url="$apiAddress/api/health";process=$api},@{name='frontend';url=$webAddress;process=$web})){
         $ready=$false
-        for($attempt=0;$attempt -lt 40;$attempt++) {
-            $service.process.Refresh()
-            if($service.process.HasExited){break}
-            try {$response=$client.GetAsync($service.url).GetAwaiter().GetResult();$ready=$response.IsSuccessStatusCode;$response.Dispose();if($ready){break}} catch {}
+        for($attempt=0;$attempt -lt 60;$attempt++){
+            $service.process.Refresh();if($service.process.HasExited){break}
+            try{$response=$client.GetAsync($service.url).GetAwaiter().GetResult();$ready=$response.IsSuccessStatusCode;$response.Dispose();if($ready){break}}catch{}
             Start-Sleep -Milliseconds 250
         }
-        if(-not $ready){throw "$($service.name) did not start at $($service.url). Check .runtime/$($service.name).stderr.log and existing port listeners."}
+        if(-not $ready){throw "$($service.name) failed health check at $($service.url). Review .runtime/$($service.name).stderr.log and check whether the configured port is already in use."}
     }
-} finally {$client.Dispose()}
-Write-Output "Frontend: http://${hostName}:5173"
-Write-Output "Health: http://${hostName}:$apiPort/api/health"
-Write-Output "Processes: coordinator $($api.Id), frontend $($web.Id)"
+}catch{
+    Write-Error $_
+    Write-Warning 'A service may still be starting. Run .\scripts\stop-host.ps1 before retrying.'
+    throw
+}finally{$client.Dispose()}
+
+Write-Output "Host IPv4: $hostAddress"
+Write-Output "Frontend:  $webAddress"
+Write-Output "Coordinator API: $apiAddress"
+Write-Output "Health check: $apiAddress/api/health"
+Write-Output "OpenAPI: $apiAddress/openapi.json"
+Write-Output "Worker coordinator URL: $apiAddress (never use localhost on another laptop)"
+Write-Output "Service processes: coordinator $($api.Id), frontend $($web.Id)"
+Write-Output 'Windows Firewall was not changed. Use scripts/firewall-lan.ps1 only after reviewing its Private/LocalSubnet rules.'

@@ -164,7 +164,7 @@ def register_device(body: DeviceIn, user: Current, db: DB):
         db.rollback()
         raise HTTPException(409, 'Device already registered')
     db.refresh(row)
-    return services.device_output(row)
+    return services.device_output(row,db)
 
 @router.get('/devices', response_model=list[DeviceOut])
 def devices(user: Current, db: DB, project_id: str | None = None):
@@ -172,7 +172,7 @@ def devices(user: Current, db: DB, project_id: str | None = None):
     if project_id:
         services.membership(db, project_id, user.id)
         statement = statement.where(Device.project_id == project_id)
-    return [services.device_output(row) for row in db.scalars(statement).all()]
+    return [services.device_output(row,db) for row in db.scalars(statement).all()]
 
 @router.post('/devices/heartbeat', response_model=DeviceOut)
 def heartbeat(body: HeartbeatIn, user: Current, db: DB):
@@ -181,7 +181,7 @@ def heartbeat(body: HeartbeatIn, user: Current, db: DB):
     services.membership(db, row.project_id, user.id)
     row.last_seen_at = utcnow()
     db.commit()
-    return services.device_output(row)
+    return services.device_output(row,db)
 
 @router.patch('/devices/{device_id}', response_model=DeviceOut)
 def update_device(device_id: str, body: DevicePatch, user: Current, db: DB):
@@ -189,4 +189,4 @@ def update_device(device_id: str, body: DevicePatch, user: Current, db: DB):
     if not row or row.user_id != user.id: raise HTTPException(404, 'Device not found')
     for key, value in body.model_dump(exclude_unset=True).items(): setattr(row, key, value)
     db.commit()
-    return services.device_output(row)
+    return services.device_output(row,db)

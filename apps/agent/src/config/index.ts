@@ -10,11 +10,19 @@ export const statusPath = configPath+'.status';
 export const stopPath = configPath+'.stop';
 export const queuePath = configPath+'.queue';
 
+export function validateCoordinatorUrl(value:string,allowInsecureLan=process.env.MESHMIND_ALLOW_INSECURE_LAN==='1'):URL{
+  let url:URL;
+  try{url=new URL(value);}catch{throw new Error('Coordinator URL must be a complete http:// or https:// URL');}
+  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||url.pathname!=='/')throw new Error('Coordinator URL must contain only scheme, host, and optional port; credentials and paths are not allowed');
+  const local=['localhost','127.0.0.1','::1'].includes(url.hostname.toLowerCase());
+  if(url.protocol==='http:'&&!local&&!allowInsecureLan)throw new Error('HTTP on a LAN sends credentials without transport encryption. Use HTTPS or explicitly enable trusted-LAN HTTP with MESHMIND_ALLOW_INSECURE_LAN=1');
+  return url;
+}
+
 export async function loadConfig():Promise<AgentConfig> {
   const value = JSON.parse(await readFile(configPath,'utf8')) as AgentConfig;
-  const url = new URL(value.serverUrl);
-  if (!['http:','https:'].includes(url.protocol) || url.username || url.password || !value.projectId || !value.deviceName || !Array.isArray(value.workspaces)) throw new Error('Invalid agent configuration');
-  if (url.protocol === 'http:' && !['localhost','127.0.0.1','::1'].includes(url.hostname) && process.env.MESHMIND_ALLOW_INSECURE_LAN !== '1') throw new Error('Use HTTPS for LAN connections or explicitly set MESHMIND_ALLOW_INSECURE_LAN=1 for a trusted test network');
+  validateCoordinatorUrl(value.serverUrl);
+  if (!value.projectId || !value.deviceName || !Array.isArray(value.workspaces)) throw new Error('Invalid agent configuration');
   return value;
 }
 export async function saveConfig(value:AgentConfig):Promise<void> {

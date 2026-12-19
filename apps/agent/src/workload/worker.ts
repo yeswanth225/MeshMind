@@ -12,7 +12,6 @@ type Download=Input&{content_base64:string};
 type Capacity={device_id:string;max_concurrency:number;handler_ids:string[];reported_at:string};
 const handlerId='image.resize.v1';
 const handlerState=join(dirname(configPath),'workloads');
-const delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 function sha(data:Buffer):string{return createHash('sha256').update(data).digest('hex');}
 
 export function localWorkerCapacity(config:AgentConfig):{slots:number;cpuCores:number;totalMemoryBytes:number;availableMemoryBytes:number}{
@@ -26,14 +25,18 @@ export class WorkloadWorker{
   private stopped=false;
   private active=new Map<string,Promise<void>>();
   private loop:Promise<void>|null=null;
+  private wakeWait:(()=>void)|null=null;
   private readonly config:AgentConfig;
   constructor(config:AgentConfig){this.config=config;}
   start():void{if(this.loop)return;this.loop=this.run();}
-  async stop():Promise<void>{this.stopped=true;await this.loop;await Promise.allSettled([...this.active.values()]);}
+  async stop():Promise<void>{this.stopped=true;this.wakeWait?.();await this.loop;await Promise.allSettled([...this.active.values()]);}
+  private wait(ms:number):Promise<void>{return new Promise(resolve=>{const timer=setTimeout(()=>{this.wakeWait=null;resolve();},ms);this.wakeWait=()=>{clearTimeout(timer);this.wakeWait=null;resolve();};});}
   private async run():Promise<void>{
     if(!this.config.deviceToken)throw new Error('Enroll the device before starting workload execution');
     let nextCapacityAt=0;
+    let retryDelay=2000,lastConnectionMessage='';
     while(!this.stopped){
+      let waitFor=2000;
       try{
         const capacity=localWorkerCapacity(this.config);
         if(Date.now()>=nextCapacityAt){
@@ -52,11 +55,13 @@ export class WorkloadWorker{
           if(!claimed.assignment)break;
           this.launch(claimed.assignment);
         }
+        retryDelay=2000;lastConnectionMessage='';
       }catch(error){
         const message=(error as Error).message.replace(/Bearer\s+\S+/gi,'Bearer [REDACTED]').slice(0,300);
-        console.error(`Workload scheduler connection issue: ${message}`);nextCapacityAt=0;
+        if(message!==lastConnectionMessage){console.error(`Workload scheduler unavailable; will retry: ${message}`);lastConnectionMessage=message;}
+        nextCapacityAt=0;waitFor=retryDelay;retryDelay=Math.min(30000,retryDelay*2);
       }
-      await delay(2000);
+      await this.wait(waitFor);
     }
   }
   private launch(assignment:Assignment):void{

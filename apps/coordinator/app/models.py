@@ -59,6 +59,18 @@ class Invitation(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+class AgentEnrollmentCode(Base):
+    __tablename__ = 'agent_enrollment_codes'
+    __table_args__ = (Index('ix_agent_enrollment_owner_expiry','project_id','user_id','expires_at'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id'), nullable=False)
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id'), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
 class Device(Base):
     __tablename__ = 'devices'
     __table_args__ = (UniqueConstraint('user_id', 'project_id', 'device_name'), Index('ix_devices_project', 'project_id'))
