@@ -13,6 +13,23 @@ If Laptop 2 cannot load either URL, check Wi-Fi client isolation/VPN routing and
 
 ## Member: join, enroll, start
 
+### If the host shares its internet through Windows Mobile Hotspot
+
+Connect member laptops to that hotspot. Use the **hotspot adapter's IPv4 address**, not the host's upstream Ethernet address. Windows commonly uses `192.168.137.1`; check the host's actual adapter address rather than assuming it. For the verified host configuration, start with:
+
+```powershell
+.\scripts\stop-host.ps1
+.\scripts\start-host.ps1 -Lan -HostIp '192.168.137.1'
+```
+
+`-HostIp` accepts an explicitly selected private IPv4 assigned to an active adapter, including Wi-Fi Direct/Mobile Hotspot. It advertises direct HTTP API/frontend URLs on that address and the configured ports, replacing any previous advertised-URL environment overrides for this launch. Automatic address selection still excludes virtual adapters. Project data and accounts are preserved.
+
+Open the newly printed frontend URL on both laptops and generate a new invitation there. Existing open pages still use the previous API settings until reloaded at the new frontend origin. On the member laptop, the hotspot's default gateway should identify the host. A hotspot is a LAN even if only the host has an Ethernet internet connection.
+
+Startup does not change Windows Firewall or change a Public network to Private. If the frontend or health URL still cannot be reached from a hotspot client, check the firewall specifically for the hotspot interface and the two service ports; avoid disabling the firewall or exposing the upstream network. Device enrollment and physical workload acceptance remain separate from a successful browser connection.
+
+### Join the project and run the agent
+
 1. Open the host invitation in a browser on the second laptop. **Join MeshMind** displays the project, inviter's display label, coordinator and expiry. Register with your own email/password, or sign in to an existing account. Then click **Join Project** explicitly. Expired, revoked or used links require a fresh invitation.
 2. Joining opens **My Device**. Read **Connect this laptop**. Install Git and Node.js **24+**. Get the official MeshMind source once, or open the existing repository root. This installs client tooling; the project's source repository is not needed to run PNG workloads. No signed standalone installer is currently published.
 

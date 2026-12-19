@@ -27,11 +27,11 @@ No database migration, dependency upgrade or new connectivity endpoint was requi
 
 ## Physical two-laptop acceptance
 
-The user confirmed that a second laptop is available. A check of both host URLs from that laptop has been requested. Physical checks below remain **NOT TESTED** until the second laptop's results are received and correlated with coordinator device/workload records. Same-host agents are not counted as physical laptops.
+The user confirmed that a second laptop is available. Browser reachability over Windows Mobile Hotspot is now user-confirmed, as recorded below. Remote agent checks remain **NOT TESTED** until those results are received and correlated with coordinator device/workload records. Same-host agents are not counted as physical laptops.
 
 | Physical step | Result |
 |---|---|
-| Load frontend and health from Laptop 2 | NOT TESTED — awaiting remote observation |
+| Load frontend and health from Laptop 2 | PASS — user confirmed both hotspot URLs load; see follow-up below |
 | Copy invitation on host; open on Laptop 2; register/sign in and join | NOT TESTED |
 | Run source-based setup on Laptop 2, including dependency installation and Windows credential ACL | NOT TESTED |
 | See remote agent heartbeat, capacity and workstation on host | NOT TESTED |
@@ -42,3 +42,11 @@ The user confirmed that a second laptop is available. A check of both host URLs 
 The Windows setup script was syntax checked. Its new ACL and retry path have not been exercised on a second physical Windows laptop. There is no signed standalone agent installer. HTTP development mode remains unencrypted and restricted to a trusted private LAN. The supported coordinator uses one process because device presence lives in the existing in-memory WebSocket hub.
 
 Follow [the connection guide](multi-device-connection-guide.md) for exact host/member operations and record remote observations here when available.
+
+## Windows Mobile Hotspot follow-up
+
+The host has upstream Ethernet `192.168.10.118` and an active Mobile Hotspot/Wi-Fi Direct adapter at `192.168.137.1/24`. MeshMind had advertised the upstream address. The host startup now accepts an explicit `-HostIp` on an active private adapter, including the hotspot; default automatic selection still excludes virtual adapters. An unassigned public test address was rejected. Explicit `-HostIp` also replaces stale advertised API/frontend URL environment overrides for this launch.
+
+Restarted using `scripts/start-host.ps1 -Lan -HostIp '192.168.137.1'`. Frontend HTTP, coordinator health and CORS checks passed at the new hotspot origin. Windows Firewall and network profiles were not changed. The user then confirmed that **both** `http://192.168.137.1:5173/` and `http://192.168.137.1:8000/api/health` load on a laptop connected to the hotspot. This is a user-reported physical network reachability pass; independent remote agent enrollment, heartbeat, real workload execution and reconnect acceptance are still pending.
+
+Use the hotspot URL on both laptops and generate new invitation links there. Previously opened Ethernet-origin pages must be reopened at the hotspot origin. No application source edits are required on the member laptop.

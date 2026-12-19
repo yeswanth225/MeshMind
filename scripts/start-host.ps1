@@ -1,9 +1,13 @@
-param([switch]$Lan)
+param([switch]$Lan,[string]$HostIp)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $runtime=Join-Path $root '.runtime'
 New-Item -ItemType Directory -Path $runtime -Force | Out-Null
 . (Join-Path $PSScriptRoot 'lan-host.ps1')
+if($HostIp){
+    if(-not $Lan){throw 'Use -Lan with -HostIp to advertise a LAN or hotspot address.'}
+    $env:MESHMIND_HOST_IP=$HostIp
+}
 
 $apiPort=if($env:MESHMIND_API_PORT){[int]$env:MESHMIND_API_PORT}else{8000}
 $webPort=if($env:MESHMIND_WEB_PORT){[int]$env:MESHMIND_WEB_PORT}else{5173}
@@ -13,8 +17,8 @@ foreach($entry in @(@{Name='MESHMIND_API_PORT';Value=$apiPort},@{Name='MESHMIND_
 if($apiPort -eq $webPort){throw 'MESHMIND_API_PORT and MESHMIND_WEB_PORT must be different'}
 if($Lan){$env:MESHMIND_HOST_IP=(Get-MeshMindLanHost)}
 $hostAddress=if($Lan){$env:MESHMIND_HOST_IP}else{'127.0.0.1'}
-$apiAddress=if($env:MESHMIND_API_URL){$env:MESHMIND_API_URL.TrimEnd('/')}else{"http://${hostAddress}:$apiPort"}
-$webAddress=if($env:MESHMIND_PUBLIC_APP_URL){$env:MESHMIND_PUBLIC_APP_URL.TrimEnd('/')}else{"http://${hostAddress}:$webPort"}
+$apiAddress=if($HostIp){"http://${hostAddress}:$apiPort"}elseif($env:MESHMIND_API_URL){$env:MESHMIND_API_URL.TrimEnd('/')}else{"http://${hostAddress}:$apiPort"}
+$webAddress=if($HostIp){"http://${hostAddress}:$webPort"}elseif($env:MESHMIND_PUBLIC_APP_URL){$env:MESHMIND_PUBLIC_APP_URL.TrimEnd('/')}else{"http://${hostAddress}:$webPort"}
 foreach($address in @(@{Name='MESHMIND_API_URL';Value=$apiAddress},@{Name='MESHMIND_PUBLIC_APP_URL';Value=$webAddress})){
     $uri=$null
     if(-not [Uri]::TryCreate($address.Value,[UriKind]::Absolute,[ref]$uri) -or $uri.Scheme -notin @('http','https') -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -ne '/'){throw "$($address.Name) must be an absolute HTTP(S) base URL without credentials, paths, or query strings"}
