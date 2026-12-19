@@ -27,7 +27,7 @@ def task_for_member(db: Session, task_id: str, user_id: str) -> Task:
     task = db.get(Task, task_id)
     if not task:
         raise HTTPException(404, 'Task not found')
-    services.membership(db, task.project_id, user_id)
+    services.own_or_host(db, task.project_id, user_id, task.assigned_user_id)
     return task
 
 def blocked_by(db: Session, task: Task) -> list[str]:

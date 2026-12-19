@@ -39,7 +39,9 @@ pytest
 
 For a live Windows demo, run `./scripts/start-host.ps1` from the repository root and open [MeshMind](http://127.0.0.1:5173). The script applies migrations and starts the coordinator and frontend with a development database under ignored `.runtime/`. See [the live application demo guide](docs/live-application-demo-guide.md) for separate startup commands, agent enrollment, review integration, LAN setup, and troubleshooting. FastAPI publishes the API contract at [OpenAPI](http://127.0.0.1:8000/openapi.json).
 
-For the two-worker LAN presentation prototype, open **Network Lab** after selecting a project. See the [Network Lab guide](docs/network-prototype-guide.md) for host and worker setup, sample images, live messaging, and distributed image batches. The [verification report](docs/network-prototype-verification.md) separates same-host results from physical LAN testing.
+The production application has separate backend-authorized Host and Member workspaces. Hosts invite and manage members from **Connectivity** and distribute real PNG workloads from **Task Distribution**. Members enroll their agents from **My Device**, accept their own development tasks in **My Tasks**, and see their scoped batches in **Assigned Workloads**. See the [Phase 13 connectivity guide](docs/phase13-connectivity-guide.md) and [role permissions](docs/phase13-role-permissions.md).
+
+Earlier Network Lab and browser demonstrations are retained under `apps/web/src/prototypes` and their compatibility endpoints. They are excluded from production navigation. Existing [Network Lab documentation](docs/network-prototype-guide.md) describes that earlier demonstration, not the current production workspace.
 
 For the Phase 9 private-LAN setup, use `./scripts/start-host.ps1 -Lan`. It detects an active private host address, applies migrations, and checks both services before reporting their URLs. See the [multi-device setup guide](docs/multi-device-demo-guide.md) and [Phase 9 verification](docs/phase9-runtime-verification.md). The two-agent checks ran on this host; physical member-laptop connectivity remains untested.
 

@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
-import {api,baseUrl,getToken,type NetworkLab as LabData,type AgentEvent} from './api';
+import {api,baseUrl,getToken,type NetworkLab as LabData,type AgentEvent} from '../api';
 
 export function NetworkLab({projectId,isHost}:{projectId:string;isHost:boolean}){
   const [data,setData]=useState<LabData|null>(null),[events,setEvents]=useState<AgentEvent[]>([]);

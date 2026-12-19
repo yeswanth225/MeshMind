@@ -44,7 +44,7 @@ def job_data(db,row):
 
 @router.get('')
 def overview(project_id:str,user:Current,db:DB):
-    membership(db,project_id,user.id)
+    host(db,project_id,user.id)
     from .agent import hub
     devices=db.scalars(select(Device).where(Device.project_id==project_id,Device.deactivated_at.is_(None))).all()
     messages=db.scalars(select(DemoMessage).where(DemoMessage.project_id==project_id).order_by(DemoMessage.sent_at.desc()).limit(30)).all()

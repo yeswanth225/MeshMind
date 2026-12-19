@@ -4,10 +4,19 @@ export function setToken(value: string | null) { token = value; if (value) sessi
 export function getToken() { return token; }
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(`${baseUrl}/api/v1${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
-  if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error?.message ?? `Request failed (${response.status})`); }
+  if (!response.ok) { const body = await response.json().catch(() => ({})); if(response.status===401&&token){setToken(null);window.dispatchEvent(new Event('meshmind:session-expired'));} throw new Error(body.error?.message ?? `Request failed (${response.status})`); }
   return response.status === 204 ? undefined as T : response.json();
 }
 export const api = {
+  workspace:(id:string)=>request<WorkspaceSnapshot>(`/projects/${id}/workspace`),
+  connectivity:(id:string)=>request<ConnectivityInfo>(`/projects/${id}/connectivity`),
+  memberAction:(id:string,data:object)=>request<Task>(`/tasks/${id}/member-action`,{method:'POST',body:JSON.stringify(data)}),
+  addMember:(id:string,email:string,role:string)=>request<Member>(`/projects/${id}/members`,{method:'POST',body:JSON.stringify({email,role})}),
+  changeRole:(id:string,userId:string,role:string)=>request<Member>(`/projects/${id}/members/${userId}`,{method:'PATCH',body:JSON.stringify({role})}),
+  removeMember:(id:string,userId:string)=>request<void>(`/projects/${id}/members/${userId}`,{method:'DELETE'}),
+  deactivateDevice:(id:string)=>request<void>(`/devices/${id}/deactivate`,{method:'POST'}),
+  allArtifacts:(id:string)=>request<WorkspaceArtifact[]>(`/projects/${id}/artifacts`),
+  downloadArtifact:(project:string,kind:string,id:string)=>request<{file_name:string;sha256:string;content_base64:string}>(`/projects/${project}/artifacts/${kind}/${id}`),
   register: (email: string, password: string) => request<User>('/auth/register', { method: 'POST', body: JSON.stringify({ email, password }) }),
   login: (email: string, password: string) => request<{access_token: string}>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
@@ -80,6 +89,9 @@ export const api = {
   savePrompt: (id: string, content: string, source_snapshot_id: string) => request<PromptSnapshot>(`/tasks/${id}/prompt/save`, {method:'POST',body:JSON.stringify({content,source_snapshot_id})}),
 };
 export type User = { id: string; email: string };
+export type WorkspaceSnapshot={role:'HOST'|'DEVELOPER'|'QA';project_id:string;user_id:string;devices:(BrowserDevice & {project_id:string;operating_system:string;agent_version:string;registered_at:string;cpu_utilization:number|null;cpu_cores:number|null;total_memory_bytes:number|null;available_memory_bytes:number|null})[];members:Member[];tasks:Task[];workloads:ProjectWorkloadSummary[];activity:{id:string;event_type:string;timestamp:string;device_id:string|null;task_id:string|null;summary:string}[];metrics:{enrolled_devices:number;online_devices:number;offline_devices:number;active_workloads:number;completed_workloads:number;failed_workloads:number}};
+export type ConnectivityInfo={host_addresses:string[];coordinator_port:number;coordinator_url:string;frontend_url:string|null;health:string;lan_enabled:boolean;checked_at:string};
+export type WorkspaceArtifact={id:string;kind:'task'|'workload';file_name:string;direction:string;sha256:string;size_bytes:number;verification:string;created_at:string};
 export type Project = { id: string; name: string; description: string; repository_url: string; status: string };
 export type Member = { user_id: string; email: string; role: string };
 export type Invitation={id:string;project_id:string;role:string;expires_at:string;usage_limit:number;uses:number;status:'ACTIVE'|'EXPIRED'|'USED'|'REVOKED';created_at:string};
@@ -87,7 +99,7 @@ export type AgentEnrollmentCode={code:string;expires_at:string};
 export type Device = { id: string; user_id:string;project_id:string; device_name: string; operating_system:string; agent_version:string; connection_status: string;agent_enrollment_status:string;worker_status:string;worker_capacity:number;active_work_items:number;active_workloads:string[];worker_handlers:string[];worker_reported_at:string|null; last_seen_at: string };
 export type AgentWorkspace = { workspace_id:string;device_id:string;project_id:string;repository_url:string;branch:string|null;status:string;last_reported_at:string };
 export type AgentEvent = { event_id:string;event_type:string;project_id:string;device_id:string;user_id:string;timestamp:string;metadata:Record<string,unknown> };
-export type BrowserDevice={id:string;device_name:string;email:string;connection_status:string;agent_enrollment_status?:string;worker_status?:string;worker_capacity?:number;active_work_items?:number;active_workloads?:string[];worker_handlers?:string[];worker_reported_at?:string|null;last_seen_at:string;kind:string};
+export type BrowserDevice={id:string;user_id:string;device_name:string;email:string;connection_status:string;agent_enrollment_status?:string;worker_status?:string;worker_capacity?:number;active_work_items?:number;active_workloads?:string[];worker_handlers?:string[];worker_reported_at?:string|null;last_seen_at:string;kind:string};
 export type BrowserTask={id:string;device_id:string;project_id:string;status:string;processed_count:number;result_checksum:number|null;created_at:string;completed_at:string|null};
 export type BrowserSummary={devices:BrowserDevice[];tasks:BrowserTask[];activity:{id:string;event_type:string;device_id:string;timestamp:string;metadata:Record<string,unknown>}[]};
 export type ProjectWorkloadSummary={id:string;project_id:string;title:string;handler_id:string;status:string;priority:number;input_count:number;completed_images:number;retry_count:number;created_at:string;completed_at:string|null;counts:Record<'QUEUED'|'ASSIGNED'|'ACCEPTED'|'RUNNING'|'COMPLETED'|'FAILED'|'CANCELLED',number>};

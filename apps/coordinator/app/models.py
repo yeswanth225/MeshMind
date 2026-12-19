@@ -1,8 +1,26 @@
 from datetime import datetime, timezone
 from uuid import uuid4
-from sqlalchemy import String, Text, DateTime, ForeignKey, Integer, UniqueConstraint, Index, JSON, LargeBinary, CheckConstraint
+from sqlalchemy import String, Text, DateTime as SQLDateTime, ForeignKey, Integer, UniqueConstraint, Index, JSON, LargeBinary, CheckConstraint
+from sqlalchemy.types import TypeDecorator
 from sqlalchemy.orm import Mapped, mapped_column
 from .database import Base
+
+
+class DateTime(TypeDecorator):
+    """SQLite stores UTC without offsets; restore them before API serialization.
+
+    The underlying SQL DATETIME type and existing schema are unchanged.
+    """
+    impl=SQLDateTime
+    cache_ok=True
+
+    def process_bind_param(self,value,dialect):
+        if value is None:return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+    def process_result_value(self,value,dialect):
+        if value is None:return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)

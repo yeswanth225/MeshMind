@@ -20,6 +20,7 @@ from .api.reviews import router as reviews_router
 from .api.network_lab import router as network_lab_router
 from .api.browser_demo import router as browser_demo_router
 from .api.workloads import router as workload_router
+from .api.workspace import router as workspace_router
 from .models import DistributedWorkItem,DistributedWorkload,utcnow
 from sqlalchemy import select
 from .workload_service import recover_expired
@@ -63,6 +64,7 @@ app.include_router(reviews_router)
 app.include_router(network_lab_router)
 app.include_router(browser_demo_router)
 app.include_router(workload_router)
+app.include_router(workspace_router)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(','), allow_methods=['*'], allow_headers=['*'])
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger('meshmind')

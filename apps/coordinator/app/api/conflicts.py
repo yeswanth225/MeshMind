@@ -102,7 +102,7 @@ def agent_inventory(body:InventoryIn,authorization:Annotated[str|None,Header()]=
 
 @router.get('/projects/{project_id}/contract-verification')
 def contract_verification(project_id:str,user:Current,db:DB):
-    membership(db,project_id,user.id)
+    host(db,project_id,user.id)
     from datetime import timezone
     contracts=db.scalars(select(ApiContract).where(ApiContract.project_id==project_id,ApiContract.approval_status=='PUBLISHED')).all()
     events=db.scalars(select(AgentEvent).where(AgentEvent.project_id==project_id,AgentEvent.event_type=='implementation.inventory')).all()
@@ -129,7 +129,7 @@ def analyze(project_id:str,user:Current,db:DB):
 
 @router.get('/projects/{project_id}/conflicts')
 def list_conflicts(project_id:str,user:Current,db:DB,severity:str|None=None):
-    membership(db,project_id,user.id)
+    host(db,project_id,user.id)
     if severity and severity not in {'INFORMATION','WARNING','HIGH','CRITICAL'}: raise HTTPException(422,'Invalid severity')
     stmt=select(ConflictRecord).where(ConflictRecord.project_id==project_id)
     if severity: stmt=stmt.where(ConflictRecord.severity==severity)
@@ -139,7 +139,7 @@ def list_conflicts(project_id:str,user:Current,db:DB,severity:str|None=None):
 def conflict_detail(conflict_id:str,user:Current,db:DB):
     row=db.get(ConflictRecord,conflict_id)
     if not row: raise HTTPException(404,'Conflict not found')
-    membership(db,row.project_id,user.id)
+    host(db,row.project_id,user.id)
     data=conflict_data(row)
     data['history']=[{'old_status':h.old_status,'new_status':h.new_status,'actor_id':h.actor_id,'reason':h.reason,'changed_at':h.changed_at} for h in db.scalars(select(ConflictStatusChange).where(ConflictStatusChange.conflict_id==row.id).order_by(ConflictStatusChange.changed_at)).all()]
     return data
@@ -166,7 +166,7 @@ def create_rule(project_id:str,body:OwnershipIn,user:Current,db:DB):
 
 @router.get('/projects/{project_id}/ownership-rules')
 def list_rules(project_id:str,user:Current,db:DB):
-    membership(db,project_id,user.id)
+    host(db,project_id,user.id)
     return [{'id':r.id,'pattern':r.pattern,'ownership_type':r.ownership_type,'owner_id':r.owner_id} for r in db.scalars(select(FileOwnershipRule).where(FileOwnershipRule.project_id==project_id)).all()]
 
 @router.post('/projects/{project_id}/validation-checks',status_code=201)
@@ -186,7 +186,7 @@ def check_data(r):
 
 @router.get('/projects/{project_id}/validation-checks')
 def list_checks(project_id:str,user:Current,db:DB):
-    membership(db,project_id,user.id)
+    host(db,project_id,user.id)
     return [check_data(r) for r in db.scalars(select(ValidationCheck).where(ValidationCheck.project_id==project_id)).all()]
 
 @router.get('/agents/validation-checks')
@@ -215,7 +215,7 @@ def result_data(r):
 
 @router.get('/projects/{project_id}/validation-results')
 def list_results(project_id:str,user:Current,db:DB,task_id:str|None=None):
-    membership(db,project_id,user.id)
+    host(db,project_id,user.id)
     stmt=select(ValidationResult).where(ValidationResult.project_id==project_id)
     if task_id: stmt=stmt.where(ValidationResult.task_id==task_id)
     return [result_data(r) for r in db.scalars(stmt.order_by(ValidationResult.started_at.desc()).limit(100)).all()]
@@ -224,5 +224,5 @@ def list_results(project_id:str,user:Current,db:DB,task_id:str|None=None):
 def result_detail(result_id:str,user:Current,db:DB):
     row=db.get(ValidationResult,result_id)
     if not row: raise HTTPException(404,'Result not found')
-    membership(db,row.project_id,user.id)
+    host(db,row.project_id,user.id)
     return result_data(row)

@@ -5,7 +5,7 @@ export function CodeReviews({projectId,userId,isHost,members}:{projectId:string;
   const [reviews,setReviews]=useState<CodeReview[]>([]),[integrations,setIntegrations]=useState<IntegrationRecord[]>([]);
   const [selected,setSelected]=useState<CodeReview|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const name=(id:string)=>members.find(m=>m.user_id===id)?.email||id;
-  async function reload(){const [rows,history]=await Promise.all([api.reviews(projectId),api.integrations(projectId)]);setReviews(rows);setIntegrations(history);if(selected)setSelected(rows.find(r=>r.id===selected.id)||null);}
+  async function reload(){const [rows,history]=await Promise.all([api.reviews(projectId),isHost?api.integrations(projectId):Promise.resolve([])]);setReviews(rows);setIntegrations(history);if(selected)setSelected(rows.find(r=>r.id===selected.id)||null);}
   useEffect(()=>{setLoading(true);reload().catch(e=>setError(e.message)).finally(()=>setLoading(false));},[projectId]);
   async function act(action:()=>Promise<unknown>,message:string){try{setError('');await action();await reload();setNotice(message);}catch(e){setError((e as Error).message);}}
   function addComment(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!selected)return;const form=e.currentTarget;const data=new FormData(form);void act(()=>api.reviewComment(selected.id,String(data.get('body')),String(data.get('file_path')||'')||undefined),'Comment added').then(()=>form.reset());}

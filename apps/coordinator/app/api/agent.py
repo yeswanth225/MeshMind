@@ -51,9 +51,9 @@ def credential_active(device: Device) -> bool:
     return bool(device.credential_hash and not device.deactivated_at and (device.credential_expires_at is None or device.credential_expires_at.replace(tzinfo=timezone.utc) > utcnow()))
 
 class Hub:
-    def __init__(self): self.clients: dict[str,dict[WebSocket,tuple[str,str,str|None,int|None]]] = {}; self.credentials: dict[WebSocket,str] = {}
+    def __init__(self): self.clients: dict[str,dict[WebSocket,tuple[str,str,str|None,int|None]]] = {}; self.credentials: dict[WebSocket,str] = {}; self.member_jtis: dict[WebSocket,str] = {}
     def add(self, project: str, ws: WebSocket, identity: tuple[str,str,str|None,int|None]): self.clients.setdefault(project,{})[ws] = identity
-    def remove(self, project: str, ws: WebSocket): self.clients.get(project,{}).pop(ws,None); self.credentials.pop(ws,None)
+    def remove(self, project: str, ws: WebSocket): self.clients.get(project,{}).pop(ws,None); self.credentials.pop(ws,None); self.member_jtis.pop(ws,None)
     def has_device(self,project:str,device_id:str,credential_hash:str|None=None)->bool:
         return any(identity[0]=='device' and identity[2]==device_id and (credential_hash is None or self.credentials.get(ws)==credential_hash) for ws,identity in self.clients.get(project,{}).items())
     async def send_device(self,project:str,device_id:str,payload:dict)->bool:
@@ -69,9 +69,11 @@ class Hub:
         for ws,identity in list(self.clients.get(project,{}).items()):
             kind,user_id,device_id,expiry = identity
             with SessionLocal() as db:
-                authorized = bool(db.scalar(select(Membership).where(Membership.project_id == project,Membership.user_id == user_id)))
+                member=db.scalar(select(Membership).where(Membership.project_id == project,Membership.user_id == user_id))
+                authorized = bool(member)
                 if kind == 'member' and expiry is not None:
                     authorized = authorized and datetime.now(timezone.utc).timestamp() < expiry
+                    if ws in self.member_jtis:authorized=authorized and not db.get(RevokedToken,self.member_jtis[ws])
                 if kind == 'device':
                     device = db.get(Device,device_id)
                     authorized = authorized and bool(device and credential_active(device) and device.credential_hash == self.credentials.get(ws))
@@ -80,7 +82,15 @@ class Hub:
                 try: await ws.close(code=1008)
                 except Exception: pass
                 continue
-            try: await ws.send_json(payload)
+            # Members receive only a refresh signal. Resource reads independently
+            # enforce ownership; project-wide event metadata never leaves here.
+            outgoing=payload if member and member.role=='HOST' else {'type':'workspace.updated'}
+            if kind=='device':
+                # Keep the established worker notification protocol, but never
+                # relay another member's file/workspace event metadata.
+                if payload.get('type')!='event' or payload.get('event',{}).get('user_id')==user_id:
+                    outgoing=payload
+            try: await ws.send_json(outgoing)
             except Exception: self.remove(project,ws)
 hub = Hub()
 
@@ -279,13 +289,17 @@ def deactivate(device_id: str, user: Current, db: DB):
 
 @router.get('/projects/{project_id}/workspaces', response_model=list[WorkspaceOut])
 def workspaces(project_id: str, user: Current, db: DB):
-    services.membership(db,project_id,user.id)
-    return db.scalars(select(AgentWorkspace).where(AgentWorkspace.project_id == project_id)).all()
+    member=services.membership(db,project_id,user.id)
+    query=select(AgentWorkspace).where(AgentWorkspace.project_id == project_id)
+    if member.role!='HOST':query=query.join(Device,Device.id==AgentWorkspace.device_id).where(Device.user_id==user.id)
+    return db.scalars(query).all()
 
 @router.get('/projects/{project_id}/events', response_model=list[EventOut])
 def events(project_id: str, user: Current, db: DB, limit: int = 100):
-    services.membership(db,project_id,user.id)
-    rows = db.scalars(select(AgentEvent).where(AgentEvent.project_id == project_id).order_by(AgentEvent.received_at.desc()).limit(min(max(limit,1),200))).all()
+    member=services.membership(db,project_id,user.id)
+    query=select(AgentEvent).where(AgentEvent.project_id == project_id)
+    if member.role!='HOST':query=query.where(AgentEvent.user_id==user.id)
+    rows = db.scalars(query.order_by(AgentEvent.received_at.desc()).limit(min(max(limit,1),200))).all()
     return [EventOut(event_id=r.event_id,event_type=r.event_type,project_id=r.project_id,device_id=r.device_id,user_id=r.user_id,timestamp=r.timestamp.replace(tzinfo=timezone.utc),metadata=r.metadata_json) for r in rows]
 
 def authenticate(db: Session, token: str, project_id: str):
@@ -350,6 +364,7 @@ async def stream(ws: WebSocket, project_id: str):
             await ws.close(code=1008); return
         kind,user_id,device_id,expiry = auth
         hub.add(project_id,ws,auth)
+        if kind=='member':hub.member_jtis[ws]=jwt.decode(frame['token'],secret(),algorithms=['HS256'])['jti']
         if kind == 'device':
             with SessionLocal() as db:
                 device=db.get(Device,device_id)

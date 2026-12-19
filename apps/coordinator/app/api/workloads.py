@@ -47,10 +47,14 @@ def artifact_data(row:WorkloadArtifact)->dict:
             'direction':row.direction,'file_name':row.file_name,'sha256':row.sha256,'size_bytes':row.size_bytes,
             'metadata':row.metadata_json,'created_at':row.created_at}
 
-def workload_data(db:Session,row:DistributedWorkload)->dict:
+def workload_data(db:Session,row:DistributedWorkload,user_id:str|None=None)->dict:
     items=db.scalars(select(DistributedWorkItem).where(DistributedWorkItem.workload_id==row.id).order_by(DistributedWorkItem.sequence)).all()
     counts={state:sum(1 for item in items if item.status==state) for state in ('QUEUED','ASSIGNED','ACCEPTED','RUNNING','COMPLETED','FAILED','CANCELLED')}
     devices=db.scalars(select(Device).where(Device.project_id==row.project_id,Device.deactivated_at.is_(None))).all()
+    if user_id:
+        items=[item for item in items if item.assigned_user_id==user_id]
+        devices=[device for device in devices if device.user_id==user_id]
+        counts={state:sum(item.status==state for item in items) for state in counts}
     worker_ids={item.assigned_device_id for item in items if item.assigned_device_id}|{device.id for device in devices}
     worker_rows=[]
     for device_id in sorted(worker_ids):
@@ -73,10 +77,11 @@ def workload_data(db:Session,row:DistributedWorkload)->dict:
             'total_units':sum(item.total_units for item in owned if item.status in {'ASSIGNED','ACCEPTED','RUNNING','COMPLETED'}),
             'handler_supported':supports,'free_slots':max(0,(profile.max_concurrency if profile else 0)-active_count)})
     events=db.scalars(select(WorkloadEvent).where(WorkloadEvent.workload_id==row.id).order_by(WorkloadEvent.created_at.desc()).limit(100)).all()
+    if user_id:events=[e for e in events if e.device_id in worker_ids and e.device_id is not None]
     return {'id':row.id,'project_id':row.project_id,'created_by':row.created_by,'title':row.title,'handler_id':row.handler_id,
         'status':row.status,'priority':row.priority,'batch_size':row.batch_size,'max_concurrency':row.max_concurrency,
-        'options':row.options,'input_count':row.input_count,'total_input_bytes':row.total_input_bytes,
-        'retry_count':row.retry_count,'result_manifest':row.result_manifest,'error_summary':row.error_summary,
+        'options':{k:v for k,v in row.options.items() if not user_id or k!='eligible_device_ids'},'input_count':sum(i.total_units for i in items) if user_id else row.input_count,'total_input_bytes':0 if user_id else row.total_input_bytes,
+        'retry_count':sum(max(0,i.attempt_count-1) for i in items) if user_id else row.retry_count,'result_manifest':[entry for item in items for entry in item.output_manifest] if user_id else row.result_manifest,'error_summary':None if user_id else row.error_summary,
         'created_at':row.created_at,'started_at':row.started_at,'updated_at':row.updated_at,'completed_at':row.completed_at,
         'counts':counts,'items':[item_out(item) for item in items],'workers':worker_rows,
         'events':[{'id':e.id,'work_item_id':e.work_item_id,'device_id':e.device_id,'actor_id':e.actor_id,'event_type':e.event_type,'details':e.details,'created_at':e.created_at} for e in events]}
@@ -89,16 +94,27 @@ def check_worker_device(db:Session,authorization:str|None)->Device:
 @router.post('/projects/{project_id}/workloads',status_code=201)
 def create_workload(project_id:str,body:WorkloadCreateIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
     host(db,project_id,user.id)
+    if body.eligible_device_ids:
+        devices=db.scalars(select(Device).where(Device.id.in_(body.eligible_device_ids),Device.project_id==project_id,Device.deactivated_at.is_(None))).all()
+        if len({d.id for d in devices})!=len(set(body.eligible_device_ids)):raise HTTPException(422,'Select registered workers from this project')
     row=DistributedWorkload(project_id=project_id,created_by=user.id,title=body.title,handler_id='image.resize.v1',status='UPLOADING',priority=body.priority,batch_size=body.batch_size,max_concurrency=body.max_concurrency,options={'max_width':body.max_width,'max_height':body.max_height,'operation':'contain-resize'})
     db.add(row);db.flush();event(db,row.id,'WORKLOAD_CREATED',actor_id=user.id,details={'handler_id':row.handler_id,'priority':row.priority});db.commit();db.refresh(row)
+    if body.eligible_device_ids:
+        row.options={**row.options,'eligible_device_ids':sorted(set(body.eligible_device_ids))};db.commit()
     return workload_data(db,row)
 
 @router.get('/projects/{project_id}/workloads')
 def list_workloads(project_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
-    membership(db,project_id,user.id)
-    rows=db.scalars(select(DistributedWorkload).where(DistributedWorkload.project_id==project_id).order_by(DistributedWorkload.created_at.desc()).limit(100)).all()
+    member=membership(db,project_id,user.id)
+    query=select(DistributedWorkload).where(DistributedWorkload.project_id==project_id)
+    if member.role!='HOST':query=query.where(DistributedWorkload.id.in_(select(DistributedWorkItem.workload_id).where(DistributedWorkItem.assigned_user_id==user.id)))
+    rows=db.scalars(query.order_by(DistributedWorkload.created_at.desc()).limit(100)).all()
     values=[]
     for row in rows:
+        if member.role!='HOST':
+            detail=workload_data(db,row,user.id)
+            values.append({key:detail[key] for key in ('id','project_id','title','handler_id','status','priority','input_count','retry_count','created_at','completed_at','counts')}|{'completed_images':len(detail['result_manifest'])})
+            continue
         counts={state:db.scalar(select(func.count()).select_from(DistributedWorkItem).where(DistributedWorkItem.workload_id==row.id,DistributedWorkItem.status==state)) or 0 for state in ('QUEUED','ASSIGNED','ACCEPTED','RUNNING','COMPLETED','FAILED','CANCELLED')}
         values.append({'id':row.id,'project_id':row.project_id,'title':row.title,'handler_id':row.handler_id,'status':row.status,
             'priority':row.priority,'input_count':row.input_count,'completed_images':len(row.result_manifest or []),
@@ -108,8 +124,10 @@ def list_workloads(project_id:str,user:User=Depends(current_user),db:Session=Dep
 
 @router.get('/workloads/{workload_id}')
 def workload_detail(workload_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
-    row=get_workload(db,workload_id);membership(db,row.project_id,user.id)
-    return workload_data(db,row)
+    row=get_workload(db,workload_id);member=membership(db,row.project_id,user.id)
+    if member.role!='HOST' and not db.scalar(select(DistributedWorkItem.id).where(DistributedWorkItem.workload_id==row.id,DistributedWorkItem.assigned_user_id==user.id)):
+        raise HTTPException(404,'Workload not found')
+    return workload_data(db,row,None if member.role=='HOST' else user.id)
 
 @router.post('/workloads/{workload_id}/inputs',status_code=201)
 def upload_input(workload_id:str,body:WorkloadInputIn,response:Response,user:User=Depends(current_user),db:Session=Depends(get_db)):

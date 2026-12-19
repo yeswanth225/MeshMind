@@ -1,5 +1,5 @@
 import {useEffect,useState,type FormEvent} from 'react';
-import {baseUrl} from './api';
+import {baseUrl} from '../api';
 
 const base=baseUrl;
 type Guest={project_id:string;project_name:string;device_id:string;device_name:string;email:string;device_token:string};

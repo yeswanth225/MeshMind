@@ -65,9 +65,9 @@ async def create_task(project_id: str, body: TaskCreate, user: Current, db: DB):
 
 @router.get('/projects/{project_id}/tasks', response_model=list[TaskOut])
 def list_tasks(project_id: str, user: Current, db: DB, assigned_to_me: bool = False):
-    services.membership(db, project_id, user.id)
+    member = services.membership(db, project_id, user.id)
     query = select(Task).where(Task.project_id == project_id).order_by(Task.created_at)
-    if assigned_to_me: query = query.where(Task.assigned_user_id == user.id)
+    if assigned_to_me or member.role != 'HOST': query = query.where(Task.assigned_user_id == user.id)
     return [ts.output(db, row) for row in db.scalars(query).all()]
 
 @router.get('/tasks/{task_id}', response_model=TaskOut)
@@ -173,5 +173,7 @@ def post_git_report(project_id: str, body: GitReportIn, user: Current, db: DB):
 
 @router.get('/projects/{project_id}/git-reports', response_model=list[GitReportOut])
 def git_reports(project_id: str, user: Current, db: DB):
-    services.membership(db, project_id, user.id)
-    return db.scalars(select(GitReport).where(GitReport.project_id == project_id).order_by(GitReport.received_at.desc()).limit(100)).all()
+    member=services.membership(db, project_id, user.id)
+    query=select(GitReport).where(GitReport.project_id == project_id)
+    if member.role!='HOST':query=query.where(GitReport.user_id==user.id)
+    return db.scalars(query.order_by(GitReport.received_at.desc()).limit(100)).all()

@@ -138,6 +138,8 @@ def claim_next(db:Session,device:Device)->tuple[DistributedWorkItem,DistributedW
     now=utcnow()
     candidates=sorted(candidates,key=lambda pair:(-(pair[1].priority+min(4,int((now-pair[1].created_at.replace(tzinfo=now.tzinfo)).total_seconds()//3600))),pair[1].created_at,pair[0].sequence))
     for item,workload in candidates:
+        if workload.project_id!=device.project_id:continue
+        if workload.options.get('eligible_device_ids') and device.id not in workload.options['eligible_device_ids']:continue
         active_for_workload=db.scalar(select(func.count()).select_from(DistributedWorkItem).where(DistributedWorkItem.workload_id==workload.id,DistributedWorkItem.status.in_(['ASSIGNED','ACCEPTED','RUNNING']))) or 0
         if active_for_workload>=workload.max_concurrency:continue
         result=db.execute(update(DistributedWorkItem).where(DistributedWorkItem.id==item.id,DistributedWorkItem.status=='QUEUED').values(status='ASSIGNED',assigned_device_id=device.id,assigned_user_id=device.user_id,lease_id=secrets.token_hex(16),lease_expires_at=now+timedelta(seconds=LEASE_SECONDS),attempt_count=item.attempt_count+1,assigned_at=now,updated_at=now))

@@ -1,5 +1,5 @@
 import {useEffect,useState,type FormEvent} from 'react';
-import {api,type DistributedWorkload,type DistributedWorkloadSummary} from './api';
+import {api,type DistributedWorkload,type DistributedWorkloadSummary,type BrowserDevice} from './api';
 
 function encode(bytes:Uint8Array):string{
   let binary='';const chunk=0x8000;
@@ -7,7 +7,7 @@ function encode(bytes:Uint8Array):string{
   return btoa(binary);
 }
 
-export function DistributedExecution({projectId,isHost}:{projectId:string;isHost:boolean}){
+export function DistributedExecution({projectId,isHost,devices=[]}:{projectId:string;isHost:boolean;devices?:BrowserDevice[]}){
   const [rows,setRows]=useState<DistributedWorkloadSummary[]>([]),[selected,setSelected]=useState(''),[detail,setDetail]=useState<DistributedWorkload|null>(null);
   const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[uploadCount,setUploadCount]=useState(0),[uploadTotal,setUploadTotal]=useState(0),[error,setError]=useState(''),[notice,setNotice]=useState('');
   async function reload(){const next=await api.distributedWorkloads(projectId);setRows(next);if(selected){const full=await api.distributedWorkload(selected);setDetail(full);}}
@@ -18,7 +18,7 @@ export function DistributedExecution({projectId,isHost}:{projectId:string;isHost
     if(files.some(f=>f.size>5*1024*1024||!f.name.toLowerCase().endsWith('.png'))){setError('Each input must be a PNG file no larger than 5 MiB.');return;}
     setBusy(true);setError('');setNotice('');setUploadCount(0);setUploadTotal(files.length);
     try{
-      const work=await api.createDistributedWorkload(projectId,{title:data.get('title'),priority:Number(data.get('priority')),batch_size:Number(data.get('batch_size')),max_concurrency:Number(data.get('max_concurrency')),max_width:Number(data.get('max_width')),max_height:Number(data.get('max_height'))});
+      const work=await api.createDistributedWorkload(projectId,{title:data.get('title'),priority:Number(data.get('priority')),batch_size:Number(data.get('batch_size')),max_concurrency:Number(data.get('max_concurrency')),max_width:Number(data.get('max_width')),max_height:Number(data.get('max_height')),eligible_device_ids:data.getAll('eligible_device_ids')});
       setSelected(work.id);
       let cursor=0;const uploaders=Array.from({length:Math.min(4,files.length)},async()=>{while(cursor<files.length){const index=cursor++;const file=files[index];const bytes=new Uint8Array(await file.arrayBuffer());const sha=await crypto.subtle.digest('SHA-256',bytes);const hash=Array.from(new Uint8Array(sha),x=>x.toString(16).padStart(2,'0')).join('');await api.uploadWorkloadInput(work.id,{file_name:file.name,sha256:hash,content_base64:encode(bytes)});setUploadCount(n=>n+1);}});
       await Promise.all(uploaders);const started=await api.startDistributedWorkload(work.id);setDetail(started);await reload();setNotice(`Queued ${files.length} images in ${started.items.length} batches for connected agents.`);form.reset();
@@ -35,7 +35,7 @@ export function DistributedExecution({projectId,isHost}:{projectId:string;isHost
       <h3>Create a workload</h3><input name="title" placeholder="Workload title" defaultValue="Resize images" required maxLength={200}/>
       <label>PNG input images <input name="images" type="file" accept="image/png,.png" multiple required/></label>
       <div className="workload-options"><label>Max width <input name="max_width" type="number" min="1" max="4096" defaultValue="512"/></label><label>Max height <input name="max_height" type="number" min="1" max="4096" defaultValue="512"/></label><label>Images per batch <input name="batch_size" type="number" min="1" max="25" defaultValue="10"/></label><label>Workload concurrency <input name="max_concurrency" type="number" min="1" max="64" defaultValue="16"/></label><label>Priority <input name="priority" type="number" min="1" max="5" defaultValue="3"/></label></div>
-      <button disabled={busy}>{busy?`Uploading ${uploadCount}/${uploadTotal}…`:'Upload and distribute'}</button>
+      <fieldset><legend>Eligible workers (leave unchecked for automatic scheduling)</legend>{devices.map(device=><label key={device.id}><input type="checkbox" name="eligible_device_ids" value={device.id} disabled={device.connection_status!=='CONNECTED'||device.worker_status!=='AVAILABLE'&&device.worker_status!=='BUSY'}/>{device.device_name} · {device.worker_status}</label>)}</fieldset><button disabled={busy}>{busy?`Uploading ${uploadCount}/${uploadTotal}…`:'Upload and distribute'}</button>
     </form>}
     <h3>Workloads</h3>
     {loading?<p>Loading workload data…</p>:rows.length===0?<p>No distributed workloads for this project yet.</p>:<div className="workload-list">{rows.map(row=><button className="workload-card" key={row.id} aria-pressed={selected===row.id} onClick={()=>setSelected(row.id)}><strong>{row.title}</strong><span>{row.status} · {row.input_count} images · {row.counts.COMPLETED}/{row.counts.QUEUED+row.counts.ASSIGNED+row.counts.ACCEPTED+row.counts.RUNNING+row.counts.COMPLETED+row.counts.FAILED} batches complete</span>{row.retry_count>0&&<small>Retries {row.retry_count}</small>}</button>)}</div>}

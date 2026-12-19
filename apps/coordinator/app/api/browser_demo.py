@@ -74,11 +74,16 @@ async def join(code:str,body:JoinBrowser,db:DB):
 
 @router.get('/projects/{project_id}/browser-demo')
 def summary(project_id:str,user:Current,db:DB):
-    membership(db,project_id,user.id)
+    member=membership(db,project_id,user.id)
     from .agent import hub
     devices=db.scalars(select(Device).where(Device.project_id==project_id,Device.deactivated_at.is_(None))).all()
     tasks=db.scalars(select(BrowserTask).where(BrowserTask.project_id==project_id).order_by(BrowserTask.created_at.desc()).limit(100)).all()
     events=db.scalars(select(AgentEvent).where(AgentEvent.project_id==project_id).order_by(AgentEvent.received_at.desc()).limit(50)).all()
+    if member.role!='HOST':
+        devices=[d for d in devices if d.user_id==user.id]
+        ids={d.id for d in devices}
+        tasks=[t for t in tasks if t.device_id in ids]
+        events=[e for e in events if e.user_id==user.id]
     return {'devices':[{**device_output(d,db),'email':db.get(User,d.user_id).email,'kind':'BROWSER' if d.agent_version=='browser-demo' else 'AGENT'} for d in devices],
             'tasks':[task_data(t) for t in tasks],
             'activity':[{'id':e.event_id,'event_type':e.event_type,'device_id':e.device_id,'timestamp':e.timestamp,'metadata':e.metadata_json} for e in events]}

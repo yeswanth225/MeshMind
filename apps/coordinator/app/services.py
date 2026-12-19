@@ -20,6 +20,13 @@ def host(db: Session, project_id: str, user_id: str) -> Membership:
         raise HTTPException(403, 'Host role required')
     return member
 
+
+def own_or_host(db: Session, project_id: str, user_id: str, owner_id: str | None) -> Membership:
+    member = membership(db, project_id, user_id)
+    if member.role != 'HOST' and owner_id != user_id:
+        raise HTTPException(404, 'Resource not found')
+    return member
+
 def count_hosts(db: Session, project_id: str) -> int:
     return len(db.scalars(select(Membership).where(Membership.project_id == project_id, Membership.role == 'HOST')).all())
 

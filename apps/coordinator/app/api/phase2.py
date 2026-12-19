@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from ..database import get_db
@@ -80,8 +80,10 @@ def archive_project(project_id: str, user: Current, db: DB):
 
 @router.get('/projects/{project_id}/members', response_model=list[MemberOut])
 def members(project_id: str, user: Current, db: DB):
-    services.membership(db, project_id, user.id)
-    return [MemberOut(user_id=m.user_id, email=u.email, role=m.role) for m,u in db.execute(select(Membership, User).join(User).where(Membership.project_id == project_id)).all()]
+    member=services.membership(db, project_id, user.id)
+    query=select(Membership, User).join(User).where(Membership.project_id == project_id)
+    if member.role!='HOST':query=query.where(Membership.user_id==user.id)
+    return [MemberOut(user_id=m.user_id, email=u.email, role=m.role) for m,u in db.execute(query).all()]
 
 @router.post('/projects/{project_id}/members', response_model=MemberOut, status_code=201)
 def add_member(project_id: str, body: MemberIn, user: Current, db: DB):
@@ -114,6 +116,8 @@ def remove_member(project_id: str, member_id: str, user: Current, db: DB):
     if not row: raise HTTPException(404, 'Member not found')
     if row.role == 'HOST' and services.count_hosts(db, project_id) <= 1:
         raise HTTPException(409, 'Cannot remove the only host')
+    for device in db.scalars(select(Device).where(Device.project_id==project_id,Device.user_id==member_id)).all():
+        device.deactivated_at=utcnow();device.credential_hash=None;device.credential_expires_at=None;device.connection_status='OFFLINE'
     db.delete(row)
     db.commit()
 
@@ -149,9 +153,13 @@ def join(body: JoinIn, user: Current, db: DB):
     if row.kind != 'MEMBER': raise HTTPException(404, 'Invalid invitation')
     if db.scalar(select(Membership).where(Membership.project_id == row.project_id, Membership.user_id == user.id)):
         raise HTTPException(409, 'Already a member')
+    used=db.execute(update(Invitation).where(Invitation.id==row.id,Invitation.uses<Invitation.usage_limit,Invitation.revoked_at.is_(None),Invitation.expires_at>utcnow()).values(uses=Invitation.uses+1).execution_options(synchronize_session=False))
+    if used.rowcount!=1:
+        db.rollback();raise HTTPException(409,'Invitation is no longer available')
     db.add(Membership(project_id=row.project_id, user_id=user.id, role=row.role))
-    row.uses += 1
-    db.commit()
+    try:db.commit()
+    except IntegrityError:
+        db.rollback();raise HTTPException(409,'Already a member or invitation unavailable')
     return db.get(Project, row.project_id)
 
 @router.post('/devices/register', response_model=DeviceOut, status_code=201)
@@ -168,7 +176,8 @@ def register_device(body: DeviceIn, user: Current, db: DB):
 
 @router.get('/devices', response_model=list[DeviceOut])
 def devices(user: Current, db: DB, project_id: str | None = None):
-    statement = select(Device).join(Membership, Membership.project_id == Device.project_id).where(Membership.user_id == user.id)
+    from sqlalchemy import or_
+    statement = select(Device).join(Membership, Membership.project_id == Device.project_id).where(Membership.user_id == user.id,or_(Membership.role=='HOST',Device.user_id==user.id))
     if project_id:
         services.membership(db, project_id, user.id)
         statement = statement.where(Device.project_id == project_id)
@@ -187,6 +196,7 @@ def heartbeat(body: HeartbeatIn, user: Current, db: DB):
 def update_device(device_id: str, body: DevicePatch, user: Current, db: DB):
     row = db.get(Device, device_id)
     if not row or row.user_id != user.id: raise HTTPException(404, 'Device not found')
+    services.membership(db,row.project_id,user.id)
     for key, value in body.model_dump(exclude_unset=True).items(): setattr(row, key, value)
     db.commit()
     return services.device_output(row,db)

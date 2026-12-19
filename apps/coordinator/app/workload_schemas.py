@@ -8,6 +8,7 @@ class WorkloadCreateIn(BaseModel):
     max_concurrency:int=Field(default=16,ge=1,le=64)
     max_width:int=Field(default=512,ge=1,le=4096)
     max_height:int=Field(default=512,ge=1,le=4096)
+    eligible_device_ids:list[str]=Field(default_factory=list,max_length=64)
 
 class WorkloadInputIn(BaseModel):
     file_name:str=Field(min_length=1,max_length=180,pattern=r'^[A-Za-z0-9][A-Za-z0-9._ -]*\.[pP][nN][gG]$')

@@ -8,7 +8,7 @@ from ..database import get_db
 from ..models import (User, Project, Task, Device, AgentWorkspace, GitReport, CodeReview, ReviewComment,
     IntegrationAuthorization, IntegrationRecord, ConflictRecord, ValidationResult, utcnow)
 from ..security import current_user
-from ..services import membership, host
+from ..services import membership, host, own_or_host
 from ..api.agent import device_from_header
 
 router=APIRouter(prefix='/api/v1',tags=['code reviews'])
@@ -72,21 +72,23 @@ def submit(body:SubmitIn,authorization:Annotated[str|None,Header()]=None,db:Sess
 
 @router.get('/projects/{project_id}/reviews')
 def reviews(project_id:str,user:Current,db:DB):
-    membership(db,project_id,user.id)
-    return [review_data(db,r) for r in db.scalars(select(CodeReview).where(CodeReview.project_id==project_id).order_by(CodeReview.submitted_at.desc()).limit(100)).all()]
+    member=membership(db,project_id,user.id)
+    query=select(CodeReview).where(CodeReview.project_id==project_id)
+    if member.role!='HOST':query=query.where(CodeReview.author_id==user.id)
+    return [review_data(db,r) for r in db.scalars(query.order_by(CodeReview.submitted_at.desc()).limit(100)).all()]
 
 @router.get('/reviews/{review_id}')
 def review_detail(review_id:str,user:Current,db:DB):
     row=db.get(CodeReview,review_id)
     if not row: raise HTTPException(404,'Review not found')
-    membership(db,row.project_id,user.id)
+    own_or_host(db,row.project_id,user.id,row.author_id)
     return review_data(db,row)
 
 @router.post('/reviews/{review_id}/comments',status_code=201)
 def comment(review_id:str,body:CommentIn,user:Current,db:DB):
     row=db.get(CodeReview,review_id)
     if not row: raise HTTPException(404,'Review not found')
-    membership(db,row.project_id,user.id)
+    own_or_host(db,row.project_id,user.id,row.author_id)
     if body.file_path and body.file_path not in row.changed_files: raise HTTPException(422,'File is not in review')
     item=ReviewComment(review_id=row.id,author_id=user.id,body=body.body,file_path=body.file_path)
     db.add(item);db.commit()
@@ -152,6 +154,6 @@ def agent_complete(authorization_id:str,body:CompleteIn,authorization:Annotated[
 
 @router.get('/projects/{project_id}/integrations')
 def integrations(project_id:str,user:Current,db:DB):
-    membership(db,project_id,user.id)
+    host(db,project_id,user.id)
     rows=db.scalars(select(IntegrationRecord).where(IntegrationRecord.project_id==project_id).order_by(IntegrationRecord.completed_at.desc())).all()
     return [{'id':r.id,'review_id':r.review_id,'source_sha':r.source_sha,'target_before_sha':r.target_before_sha,'target_after_sha':r.target_after_sha,'completed_at':r.completed_at} for r in rows]
