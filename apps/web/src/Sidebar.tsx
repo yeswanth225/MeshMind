@@ -1,0 +1,40 @@
+import {useEffect,useRef,useState} from 'react';
+import type {Project,User,WorkspaceSnapshot} from './api';
+
+type IconName='home'|'monitor'|'devices'|'network'|'tasks'|'distribute'|'files'|'activity'|'settings'|'folder'|'chevron'|'plus'|'panel'|'logout';
+const paths:Record<IconName,string>={home:'m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9',monitor:'M3 4h18v13H3zM8 21h8m-4-4v4',devices:'M3 4h14v11H3zM7 19h6M10 15v4M19 9h3v12h-7v-3',network:'M9 3h6v6H9zM2 17h6v5H2zM16 17h6v5h-6zM12 9v4M5 17v-4h14v4',tasks:'M8 3h12v18H4V7M4 3l2 2 4-4M8 10h8m-8 5h8',distribute:'M4 4h6v6H4zM14 14h6v6h-6zM10 7h7v7M4 17h6M7 14v6',files:'M5 2h9l5 5v15H5zM14 2v6h5M8 13h8m-8 4h6',activity:'M4 3v18h17M7 14l4-5 4 4 6-9',settings:'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',folder:'M3 5h7l2 3h9v12H3z',chevron:'m9 5 7 7-7 7',plus:'M12 5v14M5 12h14',panel:'M3 4h18v16H3zM9 4v16',logout:'M9 4H4v16h5M14 8l4 4-4 4M9 12h12'};
+export function SidebarIcon({name}:{name:IconName}){return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;}
+function iconFor(label:string):IconName{
+  if(label.includes('Dashboard'))return 'home';if(label.includes('Monitoring'))return 'monitor';if(label.includes('Device'))return 'devices';if(label==='Connectivity')return 'network';if(label.includes('Distribution')||label.includes('Workloads'))return 'distribute';if(label.includes('Task'))return 'tasks';if(label.includes('Artifacts'))return 'files';if(label.includes('Activity'))return 'activity';return 'settings';
+}
+
+export function Sidebar({user,projects,selected,snapshot,nav,page,stream,collapsed,mobileOpen,onCollapse,onClose,onNavigate,onProject,onLogout}:{user:User|null;projects:Project[];selected:Project|null;snapshot:WorkspaceSnapshot|null;nav:string[];page:string;stream:string;collapsed:boolean;mobileOpen:boolean;onCollapse:()=>void;onClose:()=>void;onNavigate:(page:string)=>void;onProject:(project:Project)=>void;onLogout:()=>void}){
+  const [devicesOpen,setDevicesOpen]=useState(true),[projectsOpen,setProjectsOpen]=useState(true);
+  const sidebar=useRef<HTMLElement>(null);
+  const host=snapshot?.role==='HOST',devicePage=host?'Devices':'My Device',settings=nav.find(label=>label.endsWith('Settings'));
+  const devices=snapshot?.devices||[];
+  useEffect(()=>{if(mobileOpen)sidebar.current?.querySelector<HTMLButtonElement>('button')?.focus();},[mobileOpen]);
+  const navigate=(label:string)=>{onNavigate(label);onClose();};
+  return <aside ref={sidebar} className={`sidebar workspace-sidebar${collapsed?' is-collapsed':''}${mobileOpen?' is-mobile-open':''}`} aria-label="Workspace sidebar" onKeyDown={event=>{
+    if(event.key==='Escape'&&mobileOpen)onClose();
+    if(event.key==='Tab'&&mobileOpen){const items=Array.from(sidebar.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')||[]).filter(item=>item.getClientRects().length>0);const first=items[0],last=items[items.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
+  }}>
+    <div className="sidebar-rail"><span className="rail-mark" aria-hidden="true">M</span><span className="rail-title">MeshMind</span><button type="button" className="sidebar-collapse" aria-label={mobileOpen?'Close navigation':collapsed?'Expand sidebar':'Collapse sidebar'} title={collapsed?'Expand sidebar':'Collapse sidebar'} onClick={mobileOpen?onClose:onCollapse}><SidebarIcon name="panel"/></button></div>
+    <div className="sidebar-identity"><span className="sidebar-pixel-avatar" aria-hidden="true"><svg viewBox="160 54 112 193"><image href="/office/character-cap.png" width="420" height="315"/></svg></span><div className="sidebar-identity-copy"><strong>MeshMind</strong><span>{snapshot?host?'Host workspace':'Member workspace':'Development workspace'}</span></div></div>
+    {snapshot&&<button type="button" className="sidebar-connect" title="Connect a device" onClick={()=>navigate(devicePage)}><SidebarIcon name="plus"/><span>Connect a device</span></button>}
+    <div className="sidebar-scroll">
+      <nav className="sidebar-primary" aria-label="Main navigation">{nav.filter(label=>label!==settings).map(label=><button type="button" key={label} title={label} aria-current={page===label?'page':undefined} onClick={()=>navigate(label)}><SidebarIcon name={iconFor(label)}/><span>{label}</span></button>)}</nav>
+      {snapshot&&<section className="sidebar-section" aria-label="Workspace devices"><button type="button" className="sidebar-section-toggle" aria-label="Toggle devices" aria-expanded={devicesOpen} aria-controls="sidebar-device-list" onClick={()=>setDevicesOpen(!devicesOpen)}><SidebarIcon name="devices"/><span>Devices</span><span className="sidebar-count">{devices.length}</span><SidebarIcon name="chevron"/></button>
+        {devicesOpen&&<div id="sidebar-device-list" className="sidebar-device-list">{devices.length?devices.map(device=>{
+          const online=device.connection_status==='CONNECTED';const capacity=device.worker_capacity||0;const active=device.active_work_items||0;
+          return <button type="button" className="sidebar-device" aria-label={`${device.device_name}, ${online?'Online':'Offline'}`} key={device.id} title={`${device.device_name}: ${online?'Online':'Offline'}`} onClick={()=>navigate(devicePage)}><span className="sidebar-device-icon"><SidebarIcon name="monitor"/></span><span className="sidebar-device-copy"><span className="sidebar-device-title">{device.device_name}</span><span className="sidebar-device-state"><i className={online?'is-online':'is-offline'}/>{online?'Online':'Offline'}<span>{device.worker_status==='BUSY'?'Working':online?'Connected':'Disconnected'}</span></span>{capacity>0&&<><span className="sidebar-capacity" role="meter" aria-label={`${device.device_name} occupied worker slots`} aria-valuenow={active} aria-valuemin={0} aria-valuemax={Math.max(active,capacity)}><span style={{width:`${Math.min(100,active/capacity*100)}%`}}/></span><small>{active}/{capacity} worker slots occupied</small></>}</span></button>;
+        }):<p className="sidebar-empty">No devices enrolled yet.</p>}</div>}
+      </section>}
+      {!!projects.length&&<section className="sidebar-section sidebar-projects" aria-label="Projects"><button type="button" className="sidebar-section-toggle" aria-expanded={projectsOpen} aria-controls="sidebar-project-list" onClick={()=>setProjectsOpen(!projectsOpen)}><SidebarIcon name="folder"/><span>Projects</span><span className="sidebar-count">{projects.length}</span><SidebarIcon name="chevron"/></button>{projectsOpen&&<div id="sidebar-project-list">{projects.map(project=><button type="button" className={`sidebar-project-item${selected?.id===project.id?' is-current':''}`} title={project.name} key={project.id} aria-pressed={selected?.id===project.id} onClick={()=>{onProject(project);onClose();}}><SidebarIcon name="folder"/><span>{project.name}</span>{selected?.id===project.id&&<i aria-label="Current project"/>}</button>)}</div>}</section>}
+    </div>
+    <footer className="sidebar-bottom">{settings&&<button type="button" className={`sidebar-settings${page===settings?' is-current':''}`} title={settings} aria-current={page===settings?'page':undefined} onClick={()=>navigate(settings)}><SidebarIcon name="settings"/><span>{settings}</span></button>}
+      <div className="sidebar-account"><span className="sidebar-account-avatar" aria-hidden="true">{user?.email.slice(0,1).toUpperCase()||'M'}</span><div><strong>{user?'You':'Welcome'}</strong><span title={user?.email}>{user?.email||'Sign in to your workspace'}</span></div>{user&&<button type="button" className="sidebar-signout" aria-label="Sign out" title="Sign out" onClick={()=>{onLogout();onClose();}}><SidebarIcon name="logout"/></button>}</div>
+      <div className="sidebar-live"><i className={stream==='Online'?'is-online':'is-offline'}/><span>{stream==='Online'?'Coordinator connected':stream}</span></div>
+    </footer>
+  </aside>;
+}

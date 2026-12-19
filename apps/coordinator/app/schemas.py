@@ -104,6 +104,8 @@ class InviteInfo(BaseModel):
     project_name: str
     role: Role
     expires_at: datetime
+    host_name: str
+    coordinator_url: str
 
 class JoinIn(BaseModel):
     code: str

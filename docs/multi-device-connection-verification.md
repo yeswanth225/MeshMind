@@ -1,0 +1,44 @@
+# Multi-device joining verification
+
+Verified on 20 December 2026. The test data was disposable. Existing project files, accounts and runtime database were preserved. The coordinator and Vite frontend were restarted using the existing host scripts and left running on the detected LAN address, API port 8000 and frontend port 5173. Windows Firewall was not changed.
+
+## Automated checks
+
+| Check | Actual result |
+|---|---|
+| Coordinator: `python -m pytest -q --tb=short` in `apps/coordinator` | PASS: 23 tests; two upstream Starlette/HTTPX/AnyIO deprecation warnings. |
+| Agent: `npm test` in `apps/agent` | PASS: 16 tests, no skips. Includes a real FastAPI service, two separate Node agent processes with independent credentials and controlled repositories, invitation preview/join, one-time enrollment, later authenticated heartbeat, scoped member workspace, real PNG processing by both workers, returned ZIP, graceful offline, agent restart without duplicate enrollment, coordinator restart and event recovery. The integration check took 61.2 seconds. |
+| Frontend: `npm run test` in `apps/web` | PASS: 18 tests, one existing environment-gated test skipped. Includes explicit join without automatic acceptance, enrollment instructions, expiry, HTTP consent, shell argument escaping, clipboard fallback, role navigation, sidebar and office regressions. Component fixtures are unit-test inputs, not runtime evidence. |
+| Frontend: `npm run build` | PASS: TypeScript and Vite production bundle. |
+| Agent: `npm run build` | PASS: TypeScript. |
+| Existing host startup/migrations and `scripts/check-connection.ps1` | PASS: startup health checks, migrations, coordinator health and frontend; existing migration head unchanged. |
+| PowerShell language parser and `git diff --check` | PASS. |
+
+No database migration, dependency upgrade or new connectivity endpoint was required. Existing invitation preview adds `host_name` and `coordinator_url`; connectivity now publishes a typed OpenAPI response. See the current connection guide for these additive contract changes.
+
+## Browser checks on the real application
+
+1. Opened the running host in its existing authenticated browser session. Selected disposable **Phase 13 role verification** and clicked the new **Invite Member** dashboard button. It opened Connectivity, which displayed actual network addresses, coordinator health, invitations and project membership.
+2. Generated a real single-use invitation and opened it in a new browser session. **Join MeshMind** showed the backend's project, inviter label, coordinator and expiry.
+3. Registered a distinct member email, then verified the separate **Join Project** action was still required. Clicking it joined through the real coordinator and opened **My Device**.
+4. Verified the account still had zero devices: membership did not fabricate enrollment. Entered a device name, explicitly opted into trusted-LAN development HTTP and inspected the generated setup/start commands. They used the current coordinator and project ID, no localhost address or embedded credential.
+5. The Copy Invitation Link button reported “Copied” using the HTTP fallback. The in-app browser's separate clipboard reader returned empty, so actual cross-application clipboard content is **NOT VERIFIED** in this browser. The exact fallback behavior passed its unit test; physical-browser copy/paste remains part of acceptance.
+6. An initial test registration using the reserved `.test` domain was correctly rejected as an invalid request; retrying with `example.com` registered successfully. This was invalid test input, not a successful registration claim.
+
+## Physical two-laptop acceptance
+
+The user confirmed that a second laptop is available. A check of both host URLs from that laptop has been requested. Physical checks below remain **NOT TESTED** until the second laptop's results are received and correlated with coordinator device/workload records. Same-host agents are not counted as physical laptops.
+
+| Physical step | Result |
+|---|---|
+| Load frontend and health from Laptop 2 | NOT TESTED — awaiting remote observation |
+| Copy invitation on host; open on Laptop 2; register/sign in and join | NOT TESTED |
+| Run source-based setup on Laptop 2, including dependency installation and Windows credential ACL | NOT TESTED |
+| See remote agent heartbeat, capacity and workstation on host | NOT TESTED |
+| Assign real PNG workload to the remote device and inspect verified output | NOT TESTED |
+| Stop/restart remote agent; confirm offline/online and stable device ID | NOT TESTED |
+| Interrupt Wi-Fi during a live workload lease | NOT TESTED |
+
+The Windows setup script was syntax checked. Its new ACL and retry path have not been exercised on a second physical Windows laptop. There is no signed standalone agent installer. HTTP development mode remains unencrypted and restricted to a trusted private LAN. The supported coordinator uses one process because device presence lives in the existing in-memory WebSocket hub.
+
+Follow [the connection guide](multi-device-connection-guide.md) for exact host/member operations and record remote observations here when available.

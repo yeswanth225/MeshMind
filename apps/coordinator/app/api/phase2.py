@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -142,10 +142,13 @@ def revoke_invitation(project_id:str,invitation_id:str,user:Current,db:DB):
     if not row.revoked_at: row.revoked_at=utcnow();db.commit()
 
 @router.get('/invitations/{code}', response_model=InviteInfo)
-def inspect_invite(code: str, db: DB):
+def inspect_invite(code: str, request: Request, db: DB):
     row = services.invitation(db, code)
     if row.kind != 'MEMBER': raise HTTPException(404, 'Invalid invitation')
-    return InviteInfo(project_id=row.project_id, project_name=db.get(Project, row.project_id).name, role=row.role, expires_at=row.expires_at)
+    creator = db.get(User, row.creator_id)
+    return InviteInfo(project_id=row.project_id, project_name=db.get(Project, row.project_id).name,
+        role=row.role, expires_at=row.expires_at, host_name=creator.email.split('@')[0],
+        coordinator_url=str(request.base_url).rstrip('/'))
 
 @router.post('/invitations/join', response_model=ProjectOut)
 def join(body: JoinIn, user: Current, db: DB):

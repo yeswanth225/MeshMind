@@ -2,8 +2,11 @@ export const baseUrl = import.meta.env.VITE_API_BASE_URL || `${window.location.p
 let token = sessionStorage.getItem('meshmind_token');
 export function setToken(value: string | null) { token = value; if (value) sessionStorage.setItem('meshmind_token', value); else sessionStorage.removeItem('meshmind_token'); }
 export function getToken() { return token; }
+async function coordinatorRequest(url:string,options?:RequestInit){
+  try{return await fetch(url,options);}catch{throw new Error(`Cannot reach the coordinator at ${baseUrl}. Check that the host is running, both laptops use the same LAN, and the coordinator port is allowed through the host firewall.`);}
+}
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${baseUrl}/api/v1${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
+  const response = await coordinatorRequest(`${baseUrl}/api/v1${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
   if (!response.ok) { const body = await response.json().catch(() => ({})); if(response.status===401&&token){setToken(null);window.dispatchEvent(new Event('meshmind:session-expired'));} throw new Error(body.error?.message ?? `Request failed (${response.status})`); }
   return response.status === 204 ? undefined as T : response.json();
 }
@@ -28,7 +31,7 @@ export const api = {
   invitations: (id:string) => request<Invitation[]>(`/projects/${id}/invitations`),
   revokeInvitation: (project:string,id:string) => request<void>(`/projects/${project}/invitations/${id}`,{method:'DELETE'}),
   createAgentEnrollmentCode:(project:string)=>request<AgentEnrollmentCode>(`/projects/${project}/agent-enrollment-codes`,{method:'POST',body:'{}'}),
-  inspectInvitation: (code:string) => fetch(`${baseUrl}/api/v1/invitations/${encodeURIComponent(code)}`).then(async r=>{const v=await r.json();if(!r.ok)throw new Error(v.error?.message||'Invalid invitation');return v as {project_id:string;project_name:string;role:string;expires_at:string}}),
+  inspectInvitation: (code:string) => coordinatorRequest(`${baseUrl}/api/v1/invitations/${encodeURIComponent(code)}`).then(async r=>{const v=await r.json();if(!r.ok)throw new Error(v.error?.message||'Invalid invitation');return v as InvitationInfo;}),
   join: (code: string) => request<Project>('/invitations/join', { method: 'POST', body: JSON.stringify({ code }) }),
   devices: (id: string) => request<Device[]>(`/devices?project_id=${encodeURIComponent(id)}`),
   workspaces: (id: string) => request<AgentWorkspace[]>(`/projects/${id}/workspaces`),
@@ -96,6 +99,7 @@ export type Project = { id: string; name: string; description: string; repositor
 export type Member = { user_id: string; email: string; role: string };
 export type Invitation={id:string;project_id:string;role:string;expires_at:string;usage_limit:number;uses:number;status:'ACTIVE'|'EXPIRED'|'USED'|'REVOKED';created_at:string};
 export type AgentEnrollmentCode={code:string;expires_at:string};
+export type InvitationInfo={project_id:string;project_name:string;role:string;expires_at:string;host_name:string;coordinator_url:string};
 export type Device = { id: string; user_id:string;project_id:string; device_name: string; operating_system:string; agent_version:string; connection_status: string;agent_enrollment_status:string;worker_status:string;worker_capacity:number;active_work_items:number;active_workloads:string[];worker_handlers:string[];worker_reported_at:string|null; last_seen_at: string };
 export type AgentWorkspace = { workspace_id:string;device_id:string;project_id:string;repository_url:string;branch:string|null;status:string;last_reported_at:string };
 export type AgentEvent = { event_id:string;event_type:string;project_id:string;device_id:string;user_id:string;timestamp:string;metadata:Record<string,unknown> };

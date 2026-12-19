@@ -93,7 +93,16 @@ def workspace(project_id:str,user:User=Depends(current_user),db:Session=Depends(
         'metrics':{'enrolled_devices':len(enrolled),'online_devices':online,'offline_devices':len(enrolled)-online,
         'active_workloads':sum(w.status not in {'COMPLETED','FAILED','CANCELLED'} for w in works),'completed_workloads':sum(w.status=='COMPLETED' for w in works),'failed_workloads':sum(w.status=='FAILED' for w in works)}}
 
-@router.get('/projects/{project_id}/connectivity')
+class ConnectivityOut(BaseModel):
+    host_addresses:list[str]
+    coordinator_port:int
+    coordinator_url:str
+    frontend_url:str|None
+    health:Literal['ok']
+    lan_enabled:bool
+    checked_at:datetime
+
+@router.get('/projects/{project_id}/connectivity',response_model=ConnectivityOut)
 def connectivity(project_id:str,request:Request,user:User=Depends(current_user),db:Session=Depends(get_db)):
     services.host(db,project_id,user.id)
     from .network_lab import lan_addresses

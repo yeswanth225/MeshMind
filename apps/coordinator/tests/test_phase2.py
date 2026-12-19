@@ -37,7 +37,11 @@ def test_phase2_flow():
             assert c.post(f'/api/v1/projects/{pid}/invitations', headers=d, json={}).status_code == 404
             created_invite = c.post(f'/api/v1/projects/{pid}/invitations', headers=h, json={}).json()
             code = created_invite['code']
-            assert c.get(f'/api/v1/invitations/{code}').status_code == 200
+            preview=c.get(f'/api/v1/invitations/{code}')
+            assert preview.status_code == 200
+            assert preview.json()['host_name']=='host'
+            assert preview.json()['coordinator_url']=='http://testserver'
+            assert set(preview.json())=={'project_id','project_name','host_name','coordinator_url','role','expires_at'}
             assert c.get(f'/api/v1/projects/{pid}/invitations',headers=h).json()[0]['status']=='ACTIVE'
             assert c.post('/api/v1/invitations/join', headers=d, json={'code':code}).status_code == 200
             assert c.post('/api/v1/invitations/join', headers=d, json={'code':code}).status_code == 404

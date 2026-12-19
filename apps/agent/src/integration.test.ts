@@ -30,7 +30,10 @@ test('two independent agent processes deliver real workspace events and reconnec
     const tokenA=await user(emailA),tokenB=await user(emailB);
     const repositoryUrl='https://github.com/meshmind/integration';
     const project=(await api('/projects','POST',tokenA,{name:'Integration',repository_url:repositoryUrl})).id as string;
-    await api(`/projects/${project}/members`,'POST',tokenA,{email:emailB,role:'DEVELOPER'});
+    const invitation=await api(`/projects/${project}/invitations`,'POST',tokenA,{});
+    const preview=await api(`/invitations/${invitation.code}`);
+    assert.equal(preview.project_name,'Integration');assert.ok(preview.host_name);assert.equal(preview.coordinator_url,base);
+    await api('/invitations/join','POST',tokenB,{code:invitation.code});
     const devId=(await api('/auth/me','GET',tokenB)).id as string;
     const task=(await api(`/projects/${project}/tasks`,'POST',tokenA,{title:'Device B work',allowed_files:['from-b.txt']})).id as string;
     await api(`/tasks/${task}/assign`,'POST',tokenA,{user_id:devId});
@@ -64,6 +67,13 @@ test('two independent agent processes deliver real workspace events and reconnec
     const workloadSummary=await api(`/projects/${project}/workloads`,'GET',tokenA) as Array<{id:string;completed_images:number;counts:{COMPLETED:number;FAILED:number}}>;
     assert.equal(workloadSummary.find(row=>row.id===workload.id)?.completed_images,2);
     assert.equal(workloadSummary.find(row=>row.id===workload.id)?.counts.FAILED,0);
+    const zip=await fetch(base+`/api/v1/workloads/${workload.id}/result.zip`,{headers:{Authorization:`Bearer ${tokenA}`}});
+    assert.equal(zip.status,200);const zipBytes=Buffer.from(await zip.arrayBuffer());assert.equal(zipBytes.subarray(0,2).toString(),'PK');assert.ok(zipBytes.length>100);
+    // Confirm a later authenticated heartbeat, not just the first socket handshake.
+    const connectedAt=Date.now();
+    await waitFor(async()=>{const rows=await api(`/devices?project_id=${project}`,'GET',tokenA);return rows.length===2&&rows.every((d:{last_seen_at:string;connection_status:string})=>d.connection_status==='CONNECTED'&&Date.parse(d.last_seen_at)>connectedAt+1000);},40000);
+    const memberWorkspace=await api(`/projects/${project}/workspace`,'GET',tokenB);
+    assert.equal(memberWorkspace.devices.length,1);assert.equal(memberWorkspace.devices[0].device_name,'Local-1');
     await waitFor(async()=>{const reports=await api(`/projects/${project}/git-reports`,'GET',tokenA);return reports.length>=2&&reports.some((r:{commits:unknown[]})=>r.commits.length>0);});
     await writeFile(join(root,'repo0','from-a.txt'),'real A');
     await writeFile(join(root,'repo1','from-b.txt'),'real B');
@@ -72,6 +82,8 @@ test('two independent agent processes deliver real workspace events and reconnec
     assert.equal(related.metadata.related_task_id,task);
     await writeFile(configs[0]+'.stop','stop');
     await waitFor(async()=>{const d=await api(`/devices?project_id=${project}`,'GET',tokenA);return d.find((x:{device_name:string})=>x.device_name==='Local-0')?.connection_status==='OFFLINE';});
+    const restarted=spawn(process.execPath,['--experimental-strip-types','src/cli.ts','start'],{cwd:process.cwd(),env:{...env,MESHMIND_AGENT_CONFIG:configs[0]},stdio:'ignore'});children.push(restarted);
+    await waitFor(async()=>{const rows=await api(`/devices?project_id=${project}`,'GET',tokenA);return rows.length===2&&rows.every((d:{connection_status:string})=>d.connection_status==='CONNECTED');});
     server.kill();await new Promise(r=>setTimeout(r,700));
     await writeFile(join(root,'repo1','after-restart.txt'),'queued while coordinator offline');
     await waitFor(async()=>{const queued=JSON.parse(await readFile(configs[1]+'.queue','utf8')) as {metadata:{path?:string}}[];return queued.some(e=>e.metadata.path==='after-restart.txt');});

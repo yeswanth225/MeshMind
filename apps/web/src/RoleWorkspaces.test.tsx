@@ -18,17 +18,17 @@ test('host navigation comes from the backend role and exposes actual connectivit
   vi.spyOn(api,'invitations').mockResolvedValue([]);
   render(<App/>);const nav=await screen.findByRole('navigation',{name:'Main navigation'});
   await screen.findByRole('button',{name:'Connectivity'});
-  expect(within(nav).getAllByRole('button').map(b=>b.textContent)).toEqual(HOST_NAV);
+  expect(within(nav).getAllByRole('button').map(b=>b.textContent)).toEqual(HOST_NAV.filter(label=>!label.endsWith('Settings')));
   fireEvent.click(within(nav).getByRole('button',{name:'Connectivity'}));
   expect(await screen.findByText('192.168.1.2')).toBeTruthy();
-  expect(await screen.findByRole('button',{name:'Generate single-use invitation'})).toBeTruthy();
+  expect(await screen.findByRole('button',{name:'Generate Invitation'})).toBeTruthy();
   expect(screen.queryByText('Browser demo')).toBeNull();
 });
 test('member navigation contains personal pages and no project administration or role selector',async()=>{
   setup('DEVELOPER');render(<App/>);
   const dashboard=await screen.findByRole('button',{name:'My Dashboard'});expect(dashboard).toBeTruthy();
   const nav=screen.getByRole('navigation',{name:'Main navigation'});
-  expect(within(nav).getAllByRole('button').map(b=>b.textContent)).toEqual(MEMBER_NAV);
+  expect(within(nav).getAllByRole('button').map(b=>b.textContent)).toEqual(MEMBER_NAV.filter(label=>!label.endsWith('Settings')));
   expect(within(nav).queryByRole('button',{name:'Connectivity'})).toBeNull();
   expect(screen.queryByRole('button',{name:'Generate single-use invitation'})).toBeNull();
   fireEvent.click(within(nav).getByRole('button',{name:'My Device'}));
