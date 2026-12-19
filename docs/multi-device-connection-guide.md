@@ -24,9 +24,11 @@ Connect member laptops to that hotspot. Use the **hotspot adapter's IPv4 address
 
 `-HostIp` accepts an explicitly selected private IPv4 assigned to an active adapter, including Wi-Fi Direct/Mobile Hotspot. It advertises direct HTTP API/frontend URLs on that address and the configured ports, replacing any previous advertised-URL environment overrides for this launch. Automatic address selection still excludes virtual adapters. Project data and accounts are preserved.
 
-Open the newly printed frontend URL on both laptops and generate a new invitation there. Existing open pages still use the previous API settings until reloaded at the new frontend origin. On the member laptop, the hotspot's default gateway should identify the host. A hotspot is a LAN even if only the host has an Ethernet internet connection.
+Open the newly printed frontend URL on both laptops and generate a new invitation there. Existing open pages may retain earlier API settings until refreshed. LAN startup permits the configured frontend origin and exact HTTP origins of this host's active physical private IPv4 addresses on the frontend port, so an existing Ethernet-origin host tab can also authenticate after a hotspot switch. It does not permit arbitrary private-network addresses or wildcard origins. On the member laptop, the hotspot's default gateway should identify the host. A hotspot is a LAN even if only the host has an Ethernet internet connection.
 
 Startup does not change Windows Firewall or change a Public network to Private. If the frontend or health URL still cannot be reached from a hotspot client, check the firewall specifically for the hotspot interface and the two service ports; avoid disabling the firewall or exposing the upstream network. Device enrollment and physical workload acceptance remain separate from a successful browser connection.
+
+If startup reports a port already in use, run `scripts/stop-host.ps1` before starting again. Startup refuses occupied ports before replacing service state or logs. Shutdown can recover stale process IDs by identifying wrappers whose command lines reference this repository's exact coordinator/frontend scripts; it does not kill an unrelated app simply because it owns a port.
 
 ### Join the project and run the agent
 

@@ -49,4 +49,21 @@ The host has upstream Ethernet `192.168.10.118` and an active Mobile Hotspot/Wi-
 
 Restarted using `scripts/start-host.ps1 -Lan -HostIp '192.168.137.1'`. Frontend HTTP, coordinator health and CORS checks passed at the new hotspot origin. Windows Firewall and network profiles were not changed. The user then confirmed that **both** `http://192.168.137.1:5173/` and `http://192.168.137.1:8000/api/health` load on a laptop connected to the hotspot. This is a user-reported physical network reachability pass; independent remote agent enrollment, heartbeat, real workload execution and reconnect acceptance are still pending.
 
-Use the hotspot URL on both laptops and generate new invitation links there. Previously opened Ethernet-origin pages must be reopened at the hotspot origin. No application source edits are required on the member laptop.
+Use the hotspot URL on both laptops and generate new invitation links there. No application source edits are required on the member laptop. Existing Ethernet-origin host tabs are supported by the login follow-up below.
+
+## Login CORS and stale-service correction
+
+The login error was reproduced with the real server: health returned HTTP 200; a login preflight from the configured hotspot frontend returned 200; a preflight from this host's active Ethernet frontend returned 400. This blocked browser login even though the API port was reachable. LAN coordinator startup now permits the selected frontend plus exact origins on this host's active physical private addresses and configured frontend port. It does not reflect arbitrary request origins or use a wildcard.
+
+A restart exposed an additional operational defect: `services.json` referenced failed replacement wrappers while older MeshMind wrappers still owned ports 8000 and 5173. New launches could report the old server as healthy and replace service state/logs. Startup now refuses occupied ports before replacing that state; shutdown recovers only wrappers referencing this repository's exact service scripts. The verified older MeshMind processes were stopped and the corrected services started with the existing database and accounts preserved. Firewall settings were unchanged.
+
+Actual verification after the correction:
+
+- All PowerShell scripts parsed successfully.
+- Login preflight: hotspot frontend **200**, host Ethernet frontend **200**.
+- Untrusted external origin and incorrect frontend port: **400**, without an allow-origin header.
+- Created a disposable account; actual login and authenticated `/auth/me` returned **200/200** with the exact expected allow-origin header for both host origins. Test tokens were logged out/inactivated. Credentials were neither printed nor saved.
+- Attempted a duplicate host launch: rejected the occupied port and preserved the existing `services.json` hash.
+- Final browser login interaction in this chat: **NOT TESTED** because local browser control was unavailable. API checks above used the actual running coordinator, not component fixtures. The user should retry Continue, or hard-refresh their existing app page.
+
+The earlier full backend/agent/frontend suite results above remain the last full-suite run; this operational correction changed only startup/shutdown scripts and documentation and was verified through the targeted live checks listed here.

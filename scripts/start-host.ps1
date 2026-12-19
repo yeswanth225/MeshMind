@@ -15,6 +15,14 @@ foreach($entry in @(@{Name='MESHMIND_API_PORT';Value=$apiPort},@{Name='MESHMIND_
     if($entry.Value -lt 1024 -or $entry.Value -gt 65535){throw "$($entry.Name) must be between 1024 and 65535"}
 }
 if($apiPort -eq $webPort){throw 'MESHMIND_API_PORT and MESHMIND_WEB_PORT must be different'}
+# Fail before replacing service state/logs. A healthy older listener must not be
+# mistaken for the new processes while their port-binding errors are still pending.
+foreach($servicePort in @($apiPort,$webPort)){
+    $probe=[System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any,$servicePort)
+    try{$probe.Start()}
+    catch{throw "TCP port $servicePort is already in use. Run scripts/stop-host.ps1 to stop this repository's services, or stop the application using that port before starting MeshMind."}
+    finally{$probe.Stop()}
+}
 if($Lan){$env:MESHMIND_HOST_IP=(Get-MeshMindLanHost)}
 $hostAddress=if($Lan){$env:MESHMIND_HOST_IP}else{'127.0.0.1'}
 $apiAddress=if($HostIp){"http://${hostAddress}:$apiPort"}elseif($env:MESHMIND_API_URL){$env:MESHMIND_API_URL.TrimEnd('/')}else{"http://${hostAddress}:$apiPort"}

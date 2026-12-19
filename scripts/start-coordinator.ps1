@@ -19,7 +19,13 @@ $env:BIND_PORT=if($env:MESHMIND_API_PORT){$env:MESHMIND_API_PORT}else{'8000'}
 $hostName=if($Lan){if(-not $env:MESHMIND_HOST_IP){throw 'Set MESHMIND_HOST_IP to the private LAN address'};$env:MESHMIND_HOST_IP}else{'127.0.0.1'}
 $webPort=if($env:MESHMIND_WEB_PORT){$env:MESHMIND_WEB_PORT}else{'5173'}
 $publicApp=if($env:MESHMIND_PUBLIC_APP_URL){$env:MESHMIND_PUBLIC_APP_URL.TrimEnd('/')}else{"http://${hostName}:$webPort"}
-$env:CORS_ORIGINS="$publicApp,http://localhost:$webPort,http://127.0.0.1:$webPort"
+$allowedOrigins=@($publicApp,"http://localhost:$webPort","http://127.0.0.1:$webPort")
+if($Lan){
+    # Existing host tabs may still use the upstream Ethernet address after switching
+    # to Mobile Hotspot. Allow only this host's active physical IPv4 aliases.
+    $allowedOrigins+=@(Get-MeshMindPrivateAddresses | ForEach-Object { "http://${_}:$webPort" })
+}
+$env:CORS_ORIGINS=($allowedOrigins | Select-Object -Unique) -join ','
 Push-Location (Join-Path $root 'apps/coordinator')
 try {
     python -m alembic upgrade head
