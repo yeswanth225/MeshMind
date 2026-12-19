@@ -1,0 +1,26 @@
+param([switch]$Lan)
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'lan-host.ps1')
+if($Lan){$env:MESHMIND_HOST_IP=Get-MeshMindLanHost}
+$runtime=Join-Path $root '.runtime'
+New-Item -ItemType Directory -Path $runtime -Force | Out-Null
+$secretPath=Join-Path $runtime 'jwt-secret.txt'
+if (-not (Test-Path -LiteralPath $secretPath)) {
+    $bytes=New-Object byte[] 48
+    [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+    [IO.File]::WriteAllText($secretPath,[Convert]::ToHexString($bytes))
+}
+$env:JWT_SECRET=[IO.File]::ReadAllText($secretPath).Trim()
+$env:DATABASE_URL='sqlite:///'+((Join-Path $runtime 'meshmind.db').Replace('\','/'))
+$env:APP_ENV='development'
+$env:BIND_HOST=if($Lan){'0.0.0.0'}else{'127.0.0.1'}
+$env:BIND_PORT=if($env:MESHMIND_API_PORT){$env:MESHMIND_API_PORT}else{'8000'}
+$hostName=if($Lan){if(-not $env:MESHMIND_HOST_IP){throw 'Set MESHMIND_HOST_IP to the private LAN address'};$env:MESHMIND_HOST_IP}else{'127.0.0.1'}
+$env:CORS_ORIGINS="http://${hostName}:5173,http://localhost:5173,http://127.0.0.1:5173"
+Push-Location (Join-Path $root 'apps/coordinator')
+try {
+    python -m alembic upgrade head
+    if($LASTEXITCODE -ne 0){throw 'Database migration failed'}
+    python run.py
+} finally { Pop-Location }

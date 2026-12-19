@@ -1,0 +1,2 @@
+import { render, screen } from '@testing-library/react'; import { vi, test, expect } from 'vitest'; import App from './App';
+test('shows authentication form without a stored session', async () => { sessionStorage.clear(); vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({error:{message:'Unauthorized'}}) })); render(<App />); expect(await screen.findByText('Log in')).toBeTruthy(); });

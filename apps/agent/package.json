@@ -1,0 +1,1 @@
+{"name":"@meshmind/agent","private":true,"version":"0.1.0","type":"module","scripts":{"build":"tsc --noEmit","test":"node --experimental-strip-types --test src/*.test.ts","agent":"node --experimental-strip-types src/cli.ts"},"devDependencies":{"@types/node":"^24.19.5","@types/ws":"^8.18.2","typescript":"^5.7.0"},"dependencies":{"chokidar":"^6.0.1","ws":"^8.23.4"}}

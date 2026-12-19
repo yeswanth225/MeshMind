@@ -1,0 +1,1 @@
+{"name":"meshmind","private":true,"scripts":{"dev:web":"npm --prefix apps/web run dev","build":"npm --prefix apps/web run build","test":"npm --prefix apps/web run test","dev:api":"python apps/coordinator/run.py"},"workspaces":["apps/web","apps/agent"]}

@@ -1,0 +1,33 @@
+# Phase 7 runtime verification
+
+> This document retains the original failing baseline below. The Phase 7 correction rerun and its results are in [phase7-defect-correction-report.md](phase7-defect-correction-report.md). The four baseline defects were corrected; do not read the original FAIL rows as current results.
+
+**Scope:** Coordinator, Vite web app, and two independent Node agents using a temporary SQLite database and two disposable Git repositories. Run with `node verification/phase7-runtime.mjs`. The harness starts the services, creates a project and users, publishes an API contract, registers and connects two devices, performs real file and Git operations, and calls live HTTP APIs. It does not merge or reset any repository. No production workspace was used. The React component test used the live coordinator, without mocked fetch responses.
+
+The run on 2026-12-19 used project `d4716c06-27f9-40cd-afc1-50f2a75dda0d`. The coordinator and Vite server each returned HTTP 200. The in-app and native browser surfaces could not connect to the isolated loopback server (timeout), although the harness and its child processes could. Browser navigation and hard refresh are therefore **NOT TESTED**; the live API React component test is reported separately.
+
+| # | Steps | Expected | Actual evidence | Result |
+|---|---|---|---|---|
+| 1 | Apply migrations to temporary SQLite; start Uvicorn, Vite, and two agent processes; poll health and web HTTP. | Services respond and agents connect. | Health 200; web HTTP 200; both devices later reported `CONNECTED`. | PASS |
+| 2 | Register two users, create a project, add the second member, start two agents with separate registered repositories. | Two devices and workspaces registered. | `GET /api/v1/devices?project_id=…` returned two `CONNECTED` devices; workspaces API returned two rows. | PASS |
+| 3 | Edit `shared.txt` differently in each temporary repository; wait for watcher events and agent Git polls. | Concurrent current changes reported. | Events API showed two `file.changed` events for `shared.txt`; Git reports from both devices listed the file as dirty. | PASS |
+| 4 | POST `/api/v1/projects/{id}/conflicts/analyze`; GET conflicts. | HIGH overlap with two members, devices, and evidence. | `findings: 1`; conflict `f3753f88-87c9-41ec-b1a4-ddcbb68ceb7e`, `severity: HIGH`, `affected_files: [shared.txt]`, two member IDs, two device IDs, two event IDs, branches `main` and `feature/merge-check`, confidence `reported_current_dirty`. | PASS |
+| 5 | Mount `Conflicts` with real API auth in Vitest/jsdom; open conflict detail; change status; unmount and remount. Also attempted a browser visit. | Conflict visible from API after page navigation. | Live API component test passed 1/1 and rendered the HIGH row and detail. Both browser surfaces timed out connecting to loopback, so an actual browser page visit was not observed. | NOT TESTED for browser; component integration PASS |
+| 6 | PATCH conflict status to `ACKNOWLEDGED`; GET detail; component changed status to `IN_PROGRESS` and remounted. | Status and history persist after refresh. | Detail returned `ACKNOWLEDGED` with `OPEN → ACKNOWLEDGED` history. Live API component test observed `IN_PROGRESS` after remount. A full browser reload was not observed. | PASS for API/remount; browser refresh NOT TESTED |
+| 7 | Register exact `npm_script` checks for device/workspace; invoke local `validate pass`. | Real check persists `PASSED`. | Result `4c85d780-51bc-4a53-be71-4a22182cb71e` returned `PASSED`; output contained `OK`. | PASS |
+| 8 | Invoke locally allowed `fail` and `slow` scripts, with a one-second timeout for `slow`; GET validation history. | `FAILED` and `TIMED_OUT` persisted. | Results `1aa013ba-aeb5-4c3c-b9d0-bd2bf835c2ed` and `4c61fa0b-1a2d-42a1-b1c6-c5756703a80d` returned `FAILED` and `TIMED_OUT`. | PASS |
+| 9 | Invoke `validate unknown-check`. | Reject before execution. | Agent exited 1 with `Unknown coordinator check identifier`, before the local validation runner was called. | PASS |
+| 10 | Create conflicting commits on `main` and `feature/merge-check` in disposable repo; run local `merge-check`; compare `git status --porcelain` before and after; analyze. | Conflict reported without worktree mutation. | CLI exited 0, Git status was unchanged, and API listed `GIT_MERGE_CONFLICT` (`58d6a787-b415-468b-b8c4-c4875f2c4169`). **Defect:** after this event, `GET /api/v1/projects/{id}/events` returned 500 `INTERNAL_ERROR`. | PASS for merge check; events API FAIL |
+| 11 | Publish approved contract `POST /runtime/items`; provide no implementation `openapi.json`; analyze and list conflicts. | Explicit `unverified` state, never a pass. | Approved contracts API returned one published contract, but conflicts contained only `FILE_OVERLAP`; no explicit unverified result appeared. | FAIL |
+| 12 | Restore both disposable `shared.txt` files to their committed content; wait for fresh Git reports without that path; analyze again. | Old overlap ceases to be active. | Latest Git reports were clean for `shared.txt`, yet conflict `f3753f88-87c9-41ec-b1a4-ddcbb68ceb7e` remained `ACKNOWLEDGED` in the active list. | FAIL |
+
+## Defects requiring correction
+
+1. **Missing inventory has no explicit state.** `ApiContractValidator` skips a published contract if no matching implementation inventory exists. Surface `UNVERIFIED` separately from verified compatibility and mismatches.
+2. **Stale overlaps remain active.** `ConflictReportService.sync` inserts or updates current findings but does not retire an older overlap when fresh Git reports show no active overlap. Preserve history while marking it inactive or resolved with a recorded transition.
+3. **Events endpoint breaks after merge checks.** The merge-check REST endpoint persists `git.merge-check` as an `AgentEvent`, but `GET /projects/{id}/events` validates results with an `EventEnvelope` union that excludes this event type, causing HTTP 500.
+4. **Validation CLI exits zero for failed and timed-out checks.** The results correctly persist their status, but `validate` prints the result and returns process code 0 for both outcomes. This can mislead shell automation.
+
+## Verification limits
+
+The web server itself returned HTTP 200 and the React Conflicts component passed against live API data. The external browser could not reach the server because of the tool environment's loopback isolation, so browser navigation and hard-refresh persistence remain unverified. The harness used a temporary test account and private process environment; no credentials are recorded in this report. Phase 8 was not started.
